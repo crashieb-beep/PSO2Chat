@@ -6,7 +6,7 @@ public static class CutIn {
     public static readonly string[] Moods=Protocol.Poses;
     // Return the actual painted area so Symbol Art can avoid portraits and speech.
     internal static (Vector2 Start,Vector2 End) Draw(ImDrawListPtr d,CutInLayout frame,string name,Message m,float t,float life,
-        ImTextureID face,float aspect,bool small=false) {
+        ImTextureID face,float aspect,bool small=false,PortraitSample? tracked=null) {
         float k=frame.Scale;
         if(t<0||t>=life||k<=0 || m.Mood<0 || face.Handle==0 || !float.IsFinite(aspect) || aspect<=0)return default;
         float a=Math.Clamp(Math.Min(t/.12f,(life-t)/.25f),0,1);
@@ -14,7 +14,7 @@ public static class CutIn {
         uint C(uint rgb,float opacity=1)=>((uint)(a*255*opacity)<<24)|((rgb&255)<<16)|(rgb&65280)|(rgb>>16);
         const float w=CutInLayout.W,h=CutInLayout.H;
         float tl=frame.TopLeft,tr=frame.TopRight,bl=frame.BottomLeft,br=frame.BottomRight;
-        var crop=PortraitMath.Frame(aspect,small);
+        var crop=tracked?.Crop(aspect,frame.Top(w/2),frame.Bottom(w/2))??PortraitMath.Frame(aspect,small);
 
         // Each image corner samples its own local screen coordinate. The slope
         // clips the image without flipping, scaling or shearing the face.

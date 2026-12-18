@@ -17,7 +17,7 @@ using static System.MathF;
 namespace SignalChat;
 public sealed partial class Plugin {
     // A portrait owns its preview only. Never reposition a world actor or sample the game window.
-    sealed unsafe class LivePortraits(ITextureProvider textures, IClientState client,
+    sealed unsafe class LivePortraits(Plugin plugin,ITextureProvider textures, IClientState client,
         ICondition condition, IDataManager data, IObjectTable actors, IPluginLog log) : IDisposable {
 
         sealed class View(int id, int displayIndex, Marquee<Card>.Slot post) {
@@ -37,6 +37,8 @@ public sealed partial class Plugin {
             public bool Setup;
             public bool Visible;
             public float Front;
+            public readonly ChestTracking Tracking=new();
+            public PortraitSample? Sample;
         }
 
         readonly View?[] views=new View?[8];
@@ -215,13 +217,18 @@ public sealed partial class Plugin {
             }
             v.Bound=v.Saved=null;
         }
-        static void Aim(View v, Character* actor){
+        void Aim(View v, Character* actor){
             var preview=v.Preview;
             var scene=preview->Camera;
             var rc=scene->RenderCamera;
             var p=actor->Position;
+            plugin.TrackChest(VisibleHuman(actor),v.Tracking,v.Settled);
+            var focus=v.Tracking.Focus;
             var (cam,target)=PortraitMath.Orbit(new(p.X,p.Y,p.Z),v.Front,v.Post.Value.Item.Angle,
-                actor->GetHeight(),actor->DrawData.CustomizeData.Race==3,rc==null?0:Abs(rc->ProjectionMatrix.M11),v.Right);
+                focus.HasValue?0:actor->GetHeight(),actor->DrawData.CustomizeData.Race==3,
+                rc==null?0:Abs(rc->ProjectionMatrix.M11),v.Right,focus);
+            v.Sample=focus.HasValue && rc!=null ? focus.Value.Sample(scene->ViewMatrix,rc->ProjectionMatrix,
+                System.Numerics.Vector3.Distance(cam,target)):null;
             preview->ImageRotation=0;
             preview->CameraTarget=new(target.X,target.Y,target.Z,0);
             preview->CameraPosition=new(cam.X,cam.Y,cam.Z,0);
@@ -322,7 +329,8 @@ public sealed partial class Plugin {
             if(v.Settled>=5){
                 MatchColors(VisibleHuman((Character*)who.Address),VisibleHuman(actor));
             }
-            if(v.Settled>=5 && v.Changed){
+            // Let the neutral portrait settle before the first expression changes the face.
+            if(v.Settled>=11 && v.Changed){
                 v.Changed=false;
                 if(actor->Timeline.LipsOverride!=0)actor->Timeline.SetLipsOverrideTimeline(0);
                 preview->SetExpression(Expressions[msg.Mood]);
@@ -335,8 +343,8 @@ public sealed partial class Plugin {
             v.Visible=v.Settled>=15;
             return true;
         }
-        public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect,out bool small){
-            texture=default;aspect=1;small=false;
+        public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect,out bool small,out PortraitSample? sample){
+            texture=default;aspect=1;small=false;sample=null;
             if(blocked || views[i] is not {Visible:true} v || v.Post!=post ||
                !Safe() || Reserved(v.Id) || !SameCamera(v) || !Bound(v) || v.Owner==0 || Occupant(v.Id)!=v.Owner)return false;
             var rt=RenderTargetManager.Instance()->GetCharaViewTexture((uint)v.Id);
@@ -344,6 +352,7 @@ public sealed partial class Plugin {
             texture=new ImTextureID((nint)rt->D3D11ShaderResourceView);
             aspect=(float)rt->ActualWidth/rt->ActualHeight;
             small=v.Model.CustomizeData.Race==3;
+            sample=v.Sample;
             Status="Cut-in playing.";
             return true;
         }

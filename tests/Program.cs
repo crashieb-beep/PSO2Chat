@@ -2,6 +2,7 @@ using SignalChat;
 using System.Text;
 using System.Numerics;
 static void Check(bool ok,string test){if(!ok)throw new InvalidOperationException(test);}
+ChestChecks.Run();
 var soft=new PortraitLighting();
 var original=PortraitLighting.Original;
 Check(soft.Fill<original.Fill && soft.Main<original.Main && soft.Horizontal==0 && soft.Vertical==original.Vertical,"Softer central portrait light");

@@ -76,7 +76,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         this.pi=pi;this.framework=framework;this.actors=actors;this.commands=commands;
         this.chat=chat;this.game=game;this.textures=textures;this.log=log;
         var folder=pi.GetPluginConfigDirectory();
-        file=Path.Combine(folder,"library.json");live=new(textures,client,condition,data,actors,log);
+        file=Path.Combine(folder,"library.json");live=new(this,textures,client,condition,data,actors,log);
         WebPicture.Initialize(pi.AssemblyLocation.DirectoryName!);
         Load();
         InitInlineArt();

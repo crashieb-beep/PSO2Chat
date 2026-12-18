@@ -3,7 +3,7 @@
     "Author": "crashieb-beep",
     "Name": "PSO2 Chat",
     "InternalName": "PSO2Chat",
-    "AssemblyVersion": "0.4.0.0",
+    "AssemblyVersion": "0.4.1.0",
     "Punchline": "Chat with symbol art and expressive animated cut-ins.",
     "Description": "Open /pso2chat to save pictures, show Symbol Art above players, or try optional live character cut-ins. Use /pso2chat test for a private cut-in. Speech bubbles for private channels are opt-in. Enable sharing separately. Experimental live portraits can affect game stability.",
     "ApplicableVersion": "any",
@@ -14,13 +14,13 @@
       "Social",
       "Symbol Art"
     ],
-    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.0/PSO2Chat.zip",
-    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.0/PSO2Chat.zip",
-    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.0/PSO2Chat.zip",
+    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.1/PSO2Chat.zip",
+    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.1/PSO2Chat.zip",
+    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.1/PSO2Chat.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797630617,
-    "Changelog": "Fixed portrait startup and preview commands. Try /pso2chat test and /pso2chat status. Added speech bubbles, head tracking, /sa1 shortcuts, portrait lighting and optional self-hosted sharing."
+    "LastUpdate": 1797631356,
+    "Changelog": "Cut-ins use the speaker's upper chest with an individual face offset and scale. Adjusted framing for all eight slots and five angles. Use /pso2chat test for a private check."
   }
 ]

@@ -2,7 +2,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.0 preview · Dalamud API 15**
+**0.4.1 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -19,7 +19,7 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 ## Updating from 0.3.0
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.0. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.1. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
@@ -44,6 +44,8 @@ The Symbol Art pointer sits five scaled pixels above the projected head by defau
 For pictures in the normal game chat log, turn on **Show Symbol Art inside FFXIV chat (experimental)**. Each new picture can add a local **[Symbol Art]** link and reserve four lines below it. Click the link to open a larger view. The image is drawn locally over its reserved space. FFXIV chat carries no image data. The feature is off by default and limited to the supported game build. Keep the side preview on as a fallback for wrapped, filtered or clipped lines and closely spaced posts. Old links stop working when the session resets or their pictures expire.
 
 ## Live cut-ins
+
+Version 0.4.1 measures the speaker's upper chest, head and eyes in the private portrait, then keeps the camera anchored to the chest when expressions change. Each speaker gets an independent measurement. The crop includes space for the lower jaw and adjusts for the angled frame. Very tall custom hair and headwear may extend beyond the frame. The renderer falls back to the middle spine when the upper chest bone is missing and estimates height when the skeleton is unavailable.
 
 Open `/pso2chat settings` and select **Live character previews (experimental)**. Type `/pso2chat preview ci2 1` into the normal FFXIV chat box for a private preview, even if automatic sharing is on. If a command is already in use, type `/pso2chat ci2 1`. To share commands automatically through Snowcloak, enable both Snowcloak sharing and the separate command broadcast option. Both the short and long forms of a direct cut-in command follow the broadcast option. The examples below use direct commands.
 

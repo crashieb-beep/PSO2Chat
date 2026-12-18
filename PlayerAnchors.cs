@@ -12,7 +12,7 @@ public sealed partial class Plugin {
     // or pose pointer, or ask Havok to recompute a dirty model pose during UI drawing.
     readonly Dictionary<(nint,nint,int),AnchorBones> anchorBones = new();
     sealed class AnchorBones {
-        public int Head=-1, LowerL=-1, LowerR=-1, LowerA=-1, LowerB=-1, UpperL=-1, UpperR=-1;
+        public int Chest=-1, Spine=-1, EyeL=-1, EyeR=-1, Head=-1, LowerL=-1, LowerR=-1, LowerA=-1, LowerB=-1, UpperL=-1, UpperR=-1;
         public readonly List<int> Ears=new();
         public Quaternion BindHead=Quaternion.Identity;
     }
@@ -28,6 +28,10 @@ public sealed partial class Plugin {
         for(int i=0;i<bones.Length;i++){
             var name=bones.Data[i].Name.String;
             switch(name){
+                case "j_sebo_c":map.Chest=i;break;
+                case "j_sebo_b":map.Spine=i;break;
+                case "j_f_eye_l":map.EyeL=i;break;
+                case "j_f_eye_r":map.EyeR=i;break;
                 case "j_kao":map.Head=i;break;
                 case "j_f_dlip_01_l":map.LowerL=i;break;
                 case "j_f_dlip_01_r":map.LowerR=i;break;
@@ -129,7 +133,7 @@ public sealed partial class Plugin {
         var skull=World(head+Vector3.Transform(new Vector3(0,.052f,.025f)*unit,turn));
         float skullY=skull.Y+.116f*unit*scale.Y;
         float earY=float.NegativeInfinity;
-        var lips=head+Vector3.Transform(new Vector3(0,.022f,race==7?.135f:.098f)*unit,turn);
+        var lips=head+Vector3.Transform(new Vector3(0,-.032f,race==7?.09f:.05f)*unit,turn);
         int priority=0;
         for(int p=0;p<sk->PartialSkeletonCount;p++){
             var pose=(hkaPose*)sk->PartialSkeletons[p].HavokPoses[0];

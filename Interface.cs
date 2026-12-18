@@ -82,11 +82,11 @@ public sealed partial class Plugin {
             var life=slot.Duration/1000f;
             if(item.Art!=null && t<life)ShowSymbol(card,slot.Start,t,life);
             if(item.Mood<0)continue;
-            if(!prefs.Live || !live.TryTexture(i,slot,out var face,out var aspect,out var small))continue;
+            if(!prefs.Live || !live.TryTexture(i,slot,out var face,out var aspect,out var small,out var sample))continue;
             if(!slot.TryStartPortrait(now))continue;
             t=(now-slot.PortraitStart)/1000f;
             var frame=CutInLayout.Locate(view.Size,i,prefs.Slots,prefs.Scale,prefs.Height).Enter(t,view.Pos);
-            var bounds=CutIn.Draw(d,frame,card.Speaker,item,t,life,face,aspect,small);
+            var bounds=CutIn.Draw(d,frame,card.Speaker,item,t,life,face,aspect,small,sample);
             if(bounds.End.X>bounds.Start.X){
                 occupied.Add(new(bounds.Start,bounds.End));
                 if(card.Own && ReferenceEquals(localCheck,item))checkDrawn=true;
