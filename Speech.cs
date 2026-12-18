@@ -12,7 +12,7 @@ internal readonly record struct SpeechSource(string Name,uint World,bool Local) 
     public bool Matches(string name,uint world)=>World!=0 && World==world && Name==name;
 }
 
-internal readonly record struct Utterance(SpeechSource From,string Text,SpeechChannel Channel,string Label,long Time,long NativeId=0);
+internal readonly record struct Utterance(SpeechSource From,string Text,SpeechChannel Channel,string Label,long Time,long NativeId=0,long AudioSession=0);
 
 internal sealed class SpeechLine(Utterance post,long until,long detachedUntil) {
     public readonly Utterance Post=post;

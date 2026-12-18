@@ -7,17 +7,58 @@ namespace SignalChat;
 [Flags]
 internal enum ChatClips { Normal=1, Toge=2, Moya=4, All=Normal|Toge|Moya }
 
+// A message belongs to the uninterrupted foreground session it arrived in.
+// Zero means silent. No game objects or Dalamud services cross to the audio worker.
+internal sealed class AudioFocus(Func<nint,bool> isForeground) {
+    readonly object gate=new();
+    nint window;
+    long generation;
+    bool active;
+
+    public long Update(nint gameWindow){
+        lock(gate){
+            if(gameWindow!=window){window=gameWindow;active=false;}
+            return Sample();
+        }
+    }
+    public long Capture(){lock(gate)return Sample();}
+    public bool Allows(long session)=>session!=0 && session==Capture();
+
+    long Sample(){
+        bool focused=false;
+        try{focused=window!=0 && isForeground(window);}
+        catch(Exception){ /* An unavailable window is always silent. */ }
+        if(focused && !active)generation++;
+        active=focused;
+        return active?generation:0;
+    }
+}
+
 // Use one voice for all notifications. A single worker owns the native handle
 // until playback ends or the next eligible sound replaces the current one.
 internal sealed class PopupAudio : IDisposable {
     const int Rate=48000, IntervalMs=325;
     const uint Mapper=uint.MaxValue;
     const int Done=1;
-    sealed record Request(int Kind,int Volume,long Started);
+    sealed record Request(int Kind,int Volume,long Started,long Session);
+    readonly AudioFocus focus=new(window=>OperatingSystem.IsWindows() &&
+        GetForegroundWindow()==window && !IsIconic(window));
+
+    [DllImport("user32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern nint GetForegroundWindow();
+    [DllImport("user32.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool IsIconic(nint window);
+
+    public long Capture()=>focus.Capture();
+    public void UpdateWindow(nint window){
+        if(focus.Update(window)==0 && current!=null)Stop();
+    }
+    bool CanContinue(Request request)=>ReferenceEquals(current,request) && focus.Allows(request.Session);
     readonly object gate=new();
     volatile Request? current;
     bool disposed,playing;
-    long next;
+    long next,rateSession;
 
     internal static bool Enabled(int kind,ChatClips clips)=>kind switch {
         0=>(clips&ChatClips.Normal)!=0,
@@ -27,13 +68,16 @@ internal sealed class PopupAudio : IDisposable {
         _=>false
     };
 
-    public void Play(int kind,int volume=35,bool preview=false){
+    public void Play(int kind,int volume=35,bool preview=false,long? received=null){
         if((uint)kind>4 || volume<=0 || !OperatingSystem.IsWindows())return;
         lock(gate){
             long now=Environment.TickCount64;
-            if(disposed || (!preview && now<next))return;
+            var session=focus.Capture();
+            if(disposed || session==0 || (received.HasValue && received.Value!=session) ||
+               (!preview && rateSession==session && now<next))return;
+            rateSession=session;
             next=now+IntervalMs;
-            current=new(kind,volume,now);
+            current=new(kind,volume,now,session);
             if(playing)return;
             playing=true;
             _=Task.Run(Run);
@@ -48,7 +92,7 @@ internal sealed class PopupAudio : IDisposable {
                 request=item;
             }
             try{
-                if(Environment.TickCount64-request.Started<IntervalMs)
+                if(CanContinue(request) && Environment.TickCount64-request.Started<IntervalMs)
                     await Output(Samples(request.Kind,request.Volume),request).ConfigureAwait(false);
             }catch(Exception){
                 // A missing or disconnected device must never interrupt chat.
@@ -136,7 +180,7 @@ internal sealed class PopupAudio : IDisposable {
     }
 
     async Task Output(short[] samples,Request request){
-        if(samples.Length==0 || !ReferenceEquals(current,request))return;
+        if(samples.Length==0 || !CanContinue(request))return;
         var format=new Format { Tag=1, Channels=1, SampleRate=Rate, ByteRate=Rate*2, Align=2, Bits=16 };
         // CALLBACK_NULL avoids callbacks into an unloaded plugin. Polling and
         // cancelling affect only this handle, never any other audio source.
@@ -145,7 +189,7 @@ internal sealed class PopupAudio : IDisposable {
         bool prepared=false,queued=false;
         uint headerSize=(uint)Marshal.SizeOf<Header>();
         try{
-            if(!ReferenceEquals(current,request))return;
+            if(!CanContinue(request))return;
             int bytes=checked(samples.Length*2);
             block=Marshal.AllocHGlobal(checked((int)headerSize+bytes));
             var hdr=new Header{ Data=block+(int)headerSize, Length=(uint)bytes };
@@ -153,11 +197,13 @@ internal sealed class PopupAudio : IDisposable {
             Marshal.Copy(samples,0,hdr.Data,samples.Length);
             if(waveOutPrepareHeader(device,block,headerSize)!=0)return;
             prepared=true;
-            if(!ReferenceEquals(current,request) || waveOutWrite(device,block,headerSize)!=0)return;
+            if(!CanContinue(request) || waveOutWrite(device,block,headerSize)!=0)return;
             queued=true;
             int flags=Marshal.OffsetOf<Header>(nameof(Header.Flags)).ToInt32();
             long deadline=Environment.TickCount64+samples.Length/(Rate/1000)+600;
-            while(ReferenceEquals(current,request) && Environment.TickCount64<deadline){
+            // Keep checking even when the game stops drawing in the background.
+            // Losing focus exits through waveOutReset on this handle only.
+            while(CanContinue(request) && Environment.TickCount64<deadline){
                 if((Marshal.ReadInt32(block,flags)&Done)!=0){queued=false;break;}
                 await Task.Delay(12).ConfigureAwait(false);
             }

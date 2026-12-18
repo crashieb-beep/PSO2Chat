@@ -59,9 +59,10 @@ public sealed partial class Plugin {
             bool mine=SpeechFeed.IsOwn(m.LogKind==XivChatType.TellOutgoing,m.LogKind==XivChatType.TellIncoming,
                 me?.Name??"",me?.World??0,originalName,from?.World.RowId??0,from!=null);
             if(cue && !mine && !prefs.Cues)return;
+            var audioSession=popupAudio.Capture();
             if(cue){
-                if(mine)pending.Enqueue(("",0,original));
-                else if(from!=null && from.World.RowId!=0)pending.Enqueue((from.PlayerName,from.World.RowId,original));
+                if(mine)pending.Enqueue(("",0,original,audioSession));
+                else if(from!=null && from.World.RowId!=0)pending.Enqueue((from.PlayerName,from.World.RowId,original,audioSession));
                 return;
             }
             string text=SpeechFeed.Clean(m.Message.TextValue,2048);
@@ -69,7 +70,7 @@ public sealed partial class Plugin {
             // A plain display name can label a side box, never link a game object.
             if(mine){
                 if(me!=null)Interlocked.Exchange(ref nextLocal,new LocalLine(
-                    new(new(me.Name,me.World,true),text,channel,label,now,nativeId)));
+                    new(new(me.Name,me.World,true),text,channel,label,now,nativeId,audioSession)));
                 return;
             }
             if(queuedSpeech.Count>=32)return;
@@ -77,7 +78,7 @@ public sealed partial class Plugin {
             if(name.Length>64)name=Protocol.Clean(name[..64]);
             if(name.Length==0)name="Unknown speaker";
             var speaker=new SpeechSource(name,from?.World.RowId??0,false);
-            queuedSpeech.Enqueue(new(speaker,text,channel,label,now,nativeId));
+            queuedSpeech.Enqueue(new(speaker,text,channel,label,now,nativeId,audioSession));
         }catch(Exception){ /* Never record chat payloads in diagnostics. */ }
     }
 
@@ -170,7 +171,7 @@ public sealed partial class Plugin {
         lastOverlay=Environment.TickCount64;
         if(line.Notified)return;
         line.Notified=true;
-        PopupSound((int)BalloonText.Parse(line.Post.Text).Style);
+        PopupSound((int)BalloonText.Parse(line.Post.Text).Style,received:line.Post.AudioSession);
     }
     void SpeechPreview(string text){
         if(actors.LocalPlayer is not {} me){notice="Log in to preview a speech bubble.";return;}
@@ -180,7 +181,7 @@ public sealed partial class Plugin {
         var source=new SpeechSource(me.Name.TextValue,me.HomeWorld.RowId,true);
         string message=SpeechFeed.Clean(text,2048);
         if(message=="")message="Ready when you are!";
-        speech.Add(new(source,message,SpeechChannel.Plugin,"PREVIEW",Environment.TickCount64),
+        speech.Add(new(source,message,SpeechChannel.Plugin,"PREVIEW",Environment.TickCount64,AudioSession:popupAudio.Capture()),
                    prefs.Slots,Math.Max(6,prefs.Duration),me.GameObjectId);
         notice="Private preview above your head. Nothing sent.";
     }
@@ -207,6 +208,7 @@ public sealed partial class Plugin {
             Changed();
         }
         if(sounds){
+            ImGui.TextDisabled("Sounds play only while FFXIV is in focus. Switching away stops playback.");
             int volume=prefs.PopupVolume;
             ImGui.SetNextItemWidth(240);
             if(ImGui.SliderInt("Pop-up volume",ref volume,0,100,"%d%%",ImGuiSliderFlags.AlwaysClamp)){

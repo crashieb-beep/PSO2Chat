@@ -2,7 +2,7 @@
   "Author": "crashieb-beep",
   "Name": "PSO2 Chat",
   "InternalName": "PSO2Chat",
-  "AssemblyVersion": "0.4.7.0",
+  "AssemblyVersion": "0.4.8.0",
   "Punchline": "Chat with symbol art and expressive animated cut-ins.",
   "Description": "Use /pso2chat for Symbol Art, bubbles and optional live character cut-ins. With text, /toge and /moya send to the current FFXIV channel. Try /pso2chat preview toge Hello privately. Choose bubble channels and sounds in Sharing & display. Experimental live portraits can affect game stability.",
   "ApplicableVersion": "any",
@@ -13,6 +13,6 @@
     "Social",
     "Symbol Art"
   ],
-  "Changelog": "With text, /toge and /moya now POST to the selected FFXIV chat channel. Everyone there sees the tagged line. For a private test, use /pso2chat preview toge Hello or /pso2chat preview moya Hmm. Both players should update and enable the channel under Speech channels to see matching bubbles. No relay needed.",
+  "Changelog": "PSO2 Chat sounds play only when FFXIV is in focus. Switching away stops the current effect. Background chat stays silent when you return. Since 0.4.7, /toge and /moya with text post to the current FFXIV channel with a visible tag. Use /pso2chat preview toge Hello to test privately. Both players should enable the relevant speech channel.",
   "IconUrl": "https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/v0.4.4/images/icon.png"
 }

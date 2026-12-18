@@ -4,7 +4,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.7 preview · Dalamud API 15**
+**0.4.8 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -19,11 +19,11 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 [Release files and checksums](https://github.com/crashieb-beep/PSO2Chat/releases)
 
-## Updating to 0.4.7
+## Updating to 0.4.8
 
 **Check your selected FFXIV channel before typing.** With text, `/toge` and `/moya` now post to that channel. Earlier builds treated those shortcuts as previews. For a private test, use `/pso2chat preview toge Hello` or `/pso2chat preview moya Hmm`. The buttons in Speech channels also stay private.
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.7. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.8. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
@@ -49,6 +49,8 @@ Everyone in the selected channel sees the message in their chat log, including t
 If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. Type directly into chat. Empty commands and in-game macros do not post these lines. Use one line of plain text without game placeholders. The UTF-8 limit is 500 bytes including the seven-byte tag and space. The game can still reject messages. Check the chat log to confirm the post. You can also type `[toge] Hello` or `[moya] Hmm` as ordinary FFXIV text, including on builds where the native shortcut is unavailable.
 
 The full burst and cloud shapes follow both overhead speech and cut-in captions. Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
+
+**Focus-only audio** applies to chat, Toge, Moya, Symbol Art, cut-ins and the sound preview buttons. Switching away from the FFXIV window stops the current effect. Messages received while the game is in the background stay silent when you return. Bubble visuals and other applications’ audio are unaffected.
 
 Under **Sharing & display → Display**, turn **Chat pop-up sounds** on or off for all effects. With sounds on, adjust **Pop-up volume** or toggle **Normal chat**, **Emphasis (/toge)** and **Thought (/moya)** separately. Click **Play** beside an enabled sound to hear it locally without sending a message. These preferences stay on your PC.
 

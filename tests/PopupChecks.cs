@@ -1,7 +1,38 @@
 using SignalChat;
 
 internal static class PopupChecks {
+    static void FocusChecks(){
+        // Synthetic window handles only. No OS focus changes or audio devices.
+        nint front=42;
+        bool minimized=false,unavailable=false;
+        var game=new AudioFocus(h=>unavailable?throw new InvalidOperationException():h==front && !minimized);
+        if(game.Capture()!=0 || game.Allows(0))throw new Exception("Missing game window");
+        long live=game.Update(42);
+        if(live==0 || !game.Allows(live) || game.Update(42)!=live)throw new Exception("Stable focus");
+        front=76;
+        if(game.Allows(live) || game.Capture()!=0)throw new Exception("Interrupt playback between frames");
+        long background=game.Capture();
+        front=42;
+        long resumed=game.Capture();
+        if(game.Allows(live) || game.Allows(background) || !game.Allows(resumed))
+            throw new Exception("Delayed speech replayed after switching back");
+        minimized=true;
+        if(game.Update(42)!=0 || game.Allows(resumed))throw new Exception("Minimized");
+        minimized=false;
+        long restored=game.Update(42);
+        front=43;
+        if(game.Update(43)==0 || game.Allows(restored))throw new Exception("Window replacement");
+        long active=game.Capture();
+        unavailable=true;
+        if(game.Allows(active))throw new Exception("Focus probe failure");
+        unavailable=false;
+        if(game.Allows(active) || game.Update(0)!=0)throw new Exception("Window loss");
+        front=0;
+        if(game.Update(42)!=0)throw new Exception("Desktop has no foreground window");
+        Console.WriteLine("Focus, interruption, background silence, stale speech, minimization, window recreation and unavailable focus passed.");
+    }
     public static void Run(){
+        FocusChecks();
         string[] lines=["Hello","/toge Hello","/moya Hello"];
         string[] native=["Hello","[toge] Hello","[moya] Hello"];
         int[] lengths=[12480,74208,45360];

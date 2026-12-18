@@ -30,7 +30,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly LivePortraits live;
     readonly string file;
     readonly Throttle throttle=new();
-    readonly ConcurrentQueue<(string name,uint world,string line)> pending=new();
+    readonly ConcurrentQueue<(string name,uint world,string line,long audioSession)> pending=new();
     readonly List<Card> feed=[];
     readonly Marquee<Card> marquee=new(), symbols=new();
     readonly List<SymbolArt> shelf=[];
@@ -186,12 +186,14 @@ public sealed partial class Plugin : IDalamudPlugin {
         var item=Protocol.Unpack(packet,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),out var id);
         if(item!=null)Receive(player,"Snowcloak",item,id);
     }
-    void Receive(IPlayerCharacter who,string via,Message item,string nonce){
+    void Receive(IPlayerCharacter who,string via,Message item,string nonce,long? audioSession=null){
         var label=Protocol.Clean(who.Name.TextValue);
         if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64))return;
-        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId));
+        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId),audioSession);
     }
     void Tick(IFramework _){
+        // Only the framework thread reads Dalamud's window handle.
+        popupAudio.UpdateWindow(pi.UiBuilder.WindowHandlePtr);
         long now=Environment.TickCount64;
         if(dirty && now>=saveAt)Save();
         bool logged=actors.LocalPlayer!=null;
@@ -213,14 +215,14 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         for(int i=0;i<6 && pending.TryDequeue(out var cue);i++){
             if(cue.world==0){
-                if(Protocol.ReadCue(cue.line,AllImages()) is {} mine)Add(new(Speaker,"Your chat cue",mine,true));
+                if(Protocol.ReadCue(cue.line,AllImages()) is {} mine)Add(new(Speaker,"Your chat cue",mine,true),cue.audioSession);
                 continue;
             }
             if(!prefs.Cues)continue;
             var player=actors.PlayerObjects.OfType<IPlayerCharacter>().FirstOrDefault(p=>
                 p.ObjectIndex is >0 and <400 && p.IsValid() && p.IsTargetable && p.HomeWorld.RowId==cue.world && p.Name.TextValue==cue.name);
             if(player!=null && Receiver(player) is {} via && Protocol.ReadCue(cue.line,AllImages()) is {} item)
-                Receive(player,via+" · chat",item,Guid.NewGuid().ToString("N"));
+                Receive(player,via+" · chat",item,Guid.NewGuid().ToString("N"),cue.audioSession);
         }
     }
     void Pick(SymbolArt? picture){selected=picture;combine=false;if(picture!=null)useCut=false;}
@@ -234,10 +236,10 @@ public sealed partial class Plugin : IDalamudPlugin {
         if(m.Mood<0 && m.Text==""&&m.Art==null){notice="Add text, a picture or a cut-in.";return false;}
         return true;
     }
-    void PopupSound(int sound,bool preview=false){
+    void PopupSound(int sound,bool preview=false,long? received=null){
         if(prefs.PopupSounds && (prefs.Overlays || preview) && prefs.PopupVolume>0 &&
            !game.GameUiHidden && PopupAudio.Enabled(sound,prefs.EnabledClips))
-            popupAudio.Play(sound,prefs.PopupVolume,preview);
+            popupAudio.Play(sound,prefs.PopupVolume,preview,received);
     }
     void CutCommand(string cmd,string args){
         if(!Protocol.Command(cmd,args,out var item)){
@@ -254,7 +256,8 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         else Add(new(Speaker,"Local preview",item,true));
     }
-    void Add(Card card){
+    void Add(Card card,long? received=null){
+        long audioSession=received??popupAudio.Capture();
         if(card.Own && actors.LocalPlayer is {} me)card=card with {ObjectId=me.GameObjectId,World=me.HomeWorld.RowId};
         if(!card.Own && card.Item.Art is {} pic && !shelf.Any(a=>a.Key==pic.Key)){
             recent.RemoveAll(a=>a.Key==pic.Key);
@@ -270,12 +273,12 @@ public sealed partial class Plugin : IDalamudPlugin {
         // Keep speech available for both sides, even with a cut-in.
         if((EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
             var from=new SpeechSource(card.Speaker,card.World,card.Own);
-            speech.Add(new(from,card.Item.Text,SpeechChannel.Plugin,"PSO2",Environment.TickCount64),
+            speech.Add(new(from,card.Item.Text,SpeechChannel.Plugin,"PSO2",Environment.TickCount64,AudioSession:audioSession),
                        prefs.Slots,prefs.Duration,card.ObjectId);
         }else if(card.Item.Art!=null && (prefs.SymbolBubbles || prefs.SymbolDock || prefs.InlineArt)){
-            PopupSound(3);
+            PopupSound(3,received:audioSession);
         }else if(portrait){
-            PopupSound(4);
+            PopupSound(4,received:audioSession);
         }
         // The local picture can appear immediately even with a full portrait queue.
         if(prefs.Overlays && card.Own && card.Item.Art!=null)
