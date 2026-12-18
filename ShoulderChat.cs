@@ -141,22 +141,17 @@ public sealed partial class Plugin {
             if(found[i]!=0 && found[i]!=ulong.MaxValue)speech.Lines[i].ObjectId=found[i];
     }
 
-    Vector2? Mouth(SpeechLine line,float scale,out float radius,out Vector2? crown){
-        crown=null;
+    Vector2? SpeakerCrown(SpeechLine line,float scale,out float radius){
         radius=14*scale;
-        var speaker=line.Post.From;
-        var who=speaker.Local?actors.LocalPlayer:line.ObjectId==0?null:actors.SearchById(line.ObjectId) as IPlayerCharacter;
-        if(who==null || who.Address==0 || !who.IsValid() || who.ObjectIndex>=400 ||
-           (!speaker.Local && !who.IsTargetable) ||
+        if(line.ObjectId==0 || actors.SearchById(line.ObjectId) is not IPlayerCharacter who ||
+           who.Address==0 || !who.IsValid() || who.ObjectIndex>=400 || !who.IsTargetable ||
            !line.IsCurrent(who.Name.TextValue,who.HomeWorld.RowId,who.GameObjectId))return null;
-        if(!PlayerAnchors(who,out var anchor,out var top,out float height))return null;
-        if(game.WorldToScreen(top,out var head,out bool inView) && inView && float.IsFinite(head.LengthSquared()))crown=head;
-        if(!game.WorldToScreen(anchor,out var point) || !float.IsFinite(point.X) || !float.IsFinite(point.Y))return null;
-        if(game.WorldToScreen(anchor-Vector3.UnitY*height*.24f,out var below)){
+        var crown=ProjectCrown(who,false,out var top,out float height);
+        if(crown is {} point && game.WorldToScreen(top-Vector3.UnitY*height*.24f,out var below)){
             float span=Vector2.Distance(point,below)*.48f;
             if(float.IsFinite(span))radius=Math.Clamp(span,10*scale,120*scale);
         }
-        return point;
+        return crown;
     }
 
     void DrawSpeech(ImDrawListPtr d,float scale){
@@ -165,8 +160,8 @@ public sealed partial class Plugin {
         foreach(var line in speech.Lines){
             if(line.Post.From.Local || now>=line.Until || (line.Post.Channel&EnabledSpeech)==0 ||
                muted.Contains(line.Post.From.Name))continue;
-            var point=Mouth(line,scale,out var radius,out var crown);
-            if(SpeechDisplay.Draw(d,line,now,artView,occupied,point,radius,scale,crown))NotifyLine(line);
+            var crown=SpeakerCrown(line,scale,out var radius);
+            if(SpeechDisplay.Draw(d,line,now,artView,occupied,crown,radius,scale))NotifyLine(line);
         }
     }
 

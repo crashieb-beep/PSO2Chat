@@ -93,8 +93,10 @@ public sealed partial class Plugin
                 if (!inlineVisible.Contains(post.Card)) dockPosts.Add(post);
             if (dockPosts.Count != 0) DockSymbols(draw, panel, scale);
         }
-        if (prefs.SymbolBubbles) DrawActorSymbols(draw, scale);
+        // Speech reserves its crown pointer first so a simultaneous picture
+        // cannot push it to a detached side slot.
         if (speech.Lines.Count != 0) DrawSpeech(draw, scale);
+        if (prefs.SymbolBubbles) DrawActorSymbols(draw, scale);
     }
 
     void DrawActorSymbols(ImDrawListPtr draw, float scale)
@@ -107,9 +109,7 @@ public sealed partial class Plugin
             if (who == null || !who.IsValid() || (card.ObjectId != 0 && who.GameObjectId != card.ObjectId) ||
                 (card.World != 0 && who.HomeWorld.RowId != card.World) ||
                 (!who.IsTargetable || who.Name.TextValue != card.Speaker)) continue;
-            // All head positions are world points. Apply the small gap only after projection.
-            if (!PlayerAnchors(who, out _, out var crown, out _) ||
-                !game.WorldToScreen(crown, out var screen) || !float.IsFinite(screen.X) || !float.IsFinite(screen.Y)) continue;
+            if (ProjectCrown(who, false, out _, out _) is not {} screen) continue;
             ActorSymbol(draw, post, SymbolLayout.Tip(screen, prefs.SymbolGap, scale), scale);
         }
     }
@@ -120,13 +120,14 @@ public sealed partial class Plugin
         return new(Math.Clamp(105*aspect+16,128,202),Math.Min(105,186/aspect)+33);
     }
 
-    Vector2? ProjectLocalHead(IPlayerCharacter me)
+    // One projected point for local speech, world speech and Symbol Art.
+    // Only the local player can use a height estimate during a redraw.
+    Vector2? ProjectCrown(IPlayerCharacter who,bool local,out Vector3 crown,out float height)
     {
-        if(!me.IsValid() || me.Address==0)return null;
-        // The character can be briefly hidden while appearance changes load.
-        // Never reuse a cached pointer or another player's last position.
-        if(!PlayerAnchors(me,out _,out var crown,out float height))
-            crown=me.Position+Vector3.UnitY*(height+.04f);
+        if(!PlayerCrown(who,out crown,out height)){
+            if(!local || !who.IsValid() || who.Address==0)return null;
+            crown=who.Position+Vector3.UnitY*(height+.04f);
+        }
         if(!float.IsFinite(crown.LengthSquared()) ||
            !game.WorldToScreen(crown,out var p,out var inView) || !inView ||
            !float.IsFinite(p.X) || !float.IsFinite(p.Y))return null;
@@ -154,8 +155,8 @@ public sealed partial class Plugin
         if(line==null && picture==null)return;
         var metrics=line==null ? default : SpeechDisplay.Measure(line,artView,scale);
         Vector2 artSize=picture is {} tile ? TileSize(tile.Card.Item.Art!) : Vector2.Zero;
-        var column=OwnColumn.Place(artView,ProjectLocalHead(me),metrics.Size,artSize,scale,
-            picture.HasValue ? prefs.SymbolGap : 5);
+        var column=OwnColumn.Place(artView,ProjectCrown(me,true,out _,out _),metrics.Size,artSize,scale,
+            line!=null ? SpeechPlacement.HeadGap : prefs.SymbolGap);
         if(column.Text is {} box && line!=null){
             var place=new SpeechPlacement(box,column.Tip,false);
             occupied.Add(place.Bounds);

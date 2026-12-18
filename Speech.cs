@@ -89,15 +89,26 @@ internal readonly record struct ArtRect(Vector2 Start, Vector2 End)
     public bool Contains(ArtRect b)=>b.Start.X>=Start.X && b.Start.Y>=Start.Y && b.End.X<=End.X && b.End.Y<=End.Y;
 }
 
-// A floating box has no tip. A shoulder box has a short triangular pointer that
+// A floating box has no tip. A side box has a short triangular pointer that
 // is checked together with the text against cut-ins, pictures and the game log.
 internal readonly record struct SpeechPlacement(ArtRect Box,Vector2? Tip,bool Left,bool Overhead=false){
+    public const float HeadGap=5;
+
+    // Side placements move the box without changing which point it tracks.
+    public static bool TryPlace(ArtRect view,List<ArtRect> reserved,Vector2 size,float scale,
+        Vector2? crown,float radius,out SpeechPlacement result){
+        if(crown is {} p && (!float.IsFinite(p.LengthSquared()) || p.X<view.Start.X || p.X>view.End.X ||
+                             p.Y<view.Start.Y || p.Y>view.End.Y))crown=null;
+        return Above(view,reserved,size,scale,crown,out result) ||
+               SideOrFloating(view,reserved,size,scale,crown,radius,out result);
+    }
+
     public static bool Above(ArtRect view,List<ArtRect> reserved,Vector2 size,float scale,Vector2? crown,
                              out SpeechPlacement result){
         result=default;
         if(crown is not {} p || !float.IsFinite(p.LengthSquared()) ||
            !(scale>0 && size.X>0 && size.Y>0 && size.X<view.Size.X && size.Y<view.Size.Y))return false;
-        var tip=SymbolLayout.Tip(p,5,scale);
+        var tip=SymbolLayout.Tip(p,HeadGap,scale);
         float x=Math.Clamp(tip.X-size.X/2,view.Start.X,view.End.X-size.X);
         var start=new Vector2(x,tip.Y-17*scale-size.Y);
         var candidate=new SpeechPlacement(new(start,start+size),tip,false,true);
@@ -108,17 +119,17 @@ internal readonly record struct SpeechPlacement(ArtRect Box,Vector2? Tip,bool Le
     }
     public ArtRect Bounds=>Tip is {} p ? new(Vector2.Min(Box.Start,p),Vector2.Max(Box.End,p)):Box;
 
-    public static bool TryPlace(ArtRect view,List<ArtRect> reserved,Vector2 size,float scale,
-        Vector2? shoulder,float radius,out SpeechPlacement result){
+    public static bool SideOrFloating(ArtRect view,List<ArtRect> reserved,Vector2 size,float scale,
+        Vector2? crown,float radius,out SpeechPlacement result){
         result=default;
         if(!(size.X>0 && size.Y>0 && scale>0 && size.X<=view.Size.X && size.Y<=view.Size.Y))return false;
-        if(shoulder is {} point){
+        if(crown is {} point){
+            var tip=SymbolLayout.Tip(point,HeadGap,scale);
             for(int pass=0;pass<4;pass++){
                 bool left=(pass&1)!=0;
                 float sign=left?-1:1;
-                Vector2 tip=point;
                 float x=tip.X+sign*(radius+11*scale)-(left?size.X:0);
-                float y=tip.Y-size.Y-(pass<2?23:42)*scale;
+                float y=tip.Y-size.Y-(pass<2?23:9)*scale;
                 var origin=new Vector2(x,y);
                 var test=new SpeechPlacement(new(origin,origin+size),tip,left);
                 var bounds=test.Bounds;
@@ -167,7 +178,7 @@ internal readonly record struct OwnColumn(ArtRect? Text,ArtRect? Art,Vector2? Ti
         var visible=crown is {} pos && pos.X>=view.Start.X && pos.X<=view.End.X &&
             pos.Y>=view.Start.Y && pos.Y<=view.End.Y;
         float x=visible?crown!.Value.X:(view.Start.X+view.End.X)*.5f;
-        float tipY=visible?crown!.Value.Y-Math.Clamp(gap,0,40)*scale:view.Start.Y;
+        float tipY=visible?SymbolLayout.Tip(crown!.Value,gap,scale).Y:view.Start.Y;
         float k=Math.Min(scale,Math.Min((view.Size.X-2)/maxWidth,(view.Size.Y-2)/total));
         if(!(k>0))return default;
         // When zoomed in, shrink a little before pinning the column to

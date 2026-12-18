@@ -132,16 +132,42 @@ internal static class SpeechChecks {
         var view=new ArtRect(new(5,5),new(1915,1075));
         Vector2 size=new(222,73),anchor=new(960,508);
         SpeechPlacement At(Vector2? p){
-            Check(SpeechPlacement.TryPlace(view,taken,size,1,p,30,out var place),"Bubble placement");
+            Check(SpeechPlacement.SideOrFloating(view,taken,size,1,p,30,out var place),"Bubble placement");
             Check(view.Contains(place.Bounds) && taken.All(t=>!t.Touches(place.Bounds)),"No obstacle collisions");
             return place;
         }
+        int checks=0;
+        foreach(float k in new[]{.72f,1f,1.4f})
+        foreach(float y in new[]{260,600,885})
+        foreach(float x in new[]{540,1120})
+        foreach(float radius in new[]{12f,48f,120f}){
+            var head=new Vector2(x,y);
+            var tip=head-new Vector2(0,5*k);
+            var local=OwnColumn.Place(view,head,size,new(170,120),k,SpeechPlacement.HeadGap);
+            Check(local.Tip==tip,"Own text stays attached above crown with a picture");
+            Check(SpeechPlacement.TryPlace(view,[],size*k,k,head,radius,out var above) &&
+                  above.Overhead && above.Tip==tip,"Default crown attachment");
+            // Block the center from one side, leaving room on the opposite side.
+            foreach(int side in new[]{-1,1}){
+                var p=new Vector2(x+side*size.X*k*.30f,above.Box.Start.Y+10);
+                Check(SpeechPlacement.TryPlace(view,[new(p,p+new Vector2(10))],size*k,k,head,radius,out var fallback)
+                      && !fallback.Overhead && fallback.Tip==tip && fallback.Left==(side==1) &&
+                      fallback.Box.End.Y<tip.Y,"Side fallback preserves the same crown attachment");
+                checks++;
+            }
+        }
+        foreach(var absent in new Vector2?[]{null,new(960,1080),new(-8,333),new(float.NaN,401)})
+            Check(SpeechPlacement.TryPlace(view,[],size,1,absent,30,out var loose) &&
+                  loose.Tip==null,"No trail to an off-screen or unprojectable head");
+        Check(SpeechPlacement.TryPlace(view,[],size,1,new(980,95),30,out var narrow) &&
+              narrow.Tip==new Vector2(980,90) && !narrow.Overhead,"Short side pointer at top edge");
+        Console.WriteLine($"{checks} left/right fallback checks maintain the same crown tip as overhead speech.");
         var far=At(null);
         Check(far.Tip==null && far.Box.Start.X>1400,"No tail on far speaker");
         taken.Add(far.Box);
         var second=At(null);Check(second.Tip==null && second.Box.End.X<500,"Balance floating sides");
         var near=At(anchor);
-        Check(near.Tip==anchor && near.Box.Start.X==anchor.X+41,"Tip meets mouth, box clears face");
+        Check(near.Tip==anchor-new Vector2(0,5) && near.Box.Start.X==anchor.X+41,"Side tip clears the crown");
         var move=At(anchor+new Vector2(110,40));
         Check(move.Tip==near.Tip+new Vector2(110,40),"Move with speaker");
         Check(At(null).Tip==null && At(anchor).Tip==near.Tip && line.Until==5500,"Leave and return, same time");
@@ -164,6 +190,6 @@ internal static class SpeechChecks {
         Check(feed.Lines.Count==8 && feed.Lines[0].Post.From.World==9,"Bounded speech");
         Check(SpeechFeed.Clean("  Hi\r\n  there\u0001  🦊  ")=="Hi there 🦊","Clean visible speech");
         Check(SpeechFeed.Clean(new string('Z',511)+"🦊").Length==511,"Unicode limit");
-        Console.WriteLine("Shoulder tracking, incoming side boxes, reentry, identity, channel controls and expiry passed.");
+        Console.WriteLine("Crown tracking, incoming side boxes, reentry, identity, channel controls and expiry passed.");
     }
 }

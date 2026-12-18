@@ -19,14 +19,11 @@ internal static class SpeechDisplay {
     // Measure and draw with the same font and line width. Keep badges out of
     // the message area so a channel can never obscure the start of the text.
     public static bool Draw(ImDrawListPtr draw,SpeechLine line,long now,ArtRect view,List<ArtRect> reserved,
-        Vector2? shoulder,float radius,float k,Vector2? crown=null){
+        Vector2? crown,float radius,float k){
         var post=line.Post;
         if(now<post.Time || now>=line.Until || k<=0)return false;
         var metrics=Measure(line,view,k);
-        var safe=view;
-        bool attach=line.CanAnchor(now);
-        if(!SpeechPlacement.Above(safe,reserved,metrics.Size*k,k,attach?crown:null,out var place) &&
-           !SpeechPlacement.TryPlace(safe,reserved,metrics.Size*k,k,attach?shoulder:null,radius,out place))return false;
+        if(!SpeechPlacement.TryPlace(view,reserved,metrics.Size*k,k,line.CanAnchor(now)?crown:null,radius,out var place))return false;
         reserved.Add(place.Bounds);
         Paint(draw,line,now,metrics,place,k);
         return true;

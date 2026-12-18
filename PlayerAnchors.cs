@@ -12,7 +12,7 @@ public sealed partial class Plugin {
     // or pose pointer, or ask Havok to recompute a dirty model pose during UI drawing.
     readonly Dictionary<(nint,nint,int),AnchorBones> anchorBones = new();
     sealed class AnchorBones {
-        public int Chest=-1, Spine=-1, EyeL=-1, EyeR=-1, Head=-1, LowerL=-1, LowerR=-1, LowerA=-1, LowerB=-1, UpperL=-1, UpperR=-1;
+        public int Chest=-1, Spine=-1, EyeL=-1, EyeR=-1, Head=-1;
         public readonly List<int> Ears=new();
         public Quaternion BindHead=Quaternion.Identity;
     }
@@ -33,12 +33,6 @@ public sealed partial class Plugin {
                 case "j_f_eye_l":map.EyeL=i;break;
                 case "j_f_eye_r":map.EyeR=i;break;
                 case "j_kao":map.Head=i;break;
-                case "j_f_dlip_01_l":map.LowerL=i;break;
-                case "j_f_dlip_01_r":map.LowerR=i;break;
-                case "j_f_dlip_a":map.LowerA=i;break;
-                case "j_f_dlip_b":map.LowerB=i;break;
-                case "j_f_ulip_01_l":map.UpperL=i;break;
-                case "j_f_ulip_01_r":map.UpperR=i;break;
                 default:
                     if(name!=null && (name.StartsWith("j_mimi_",StringComparison.Ordinal) ||
                                        name.StartsWith("j_f_mimi_",StringComparison.Ordinal)))map.Ears.Add(i);
@@ -74,22 +68,12 @@ public sealed partial class Plugin {
         return local.LengthSquared() is >.0001f and <36f;
     }
 
-    static unsafe bool LipCenter(hkaPose* pose,int left,int right,Vector3 head,out Vector3 center){
-        center=default;
-        bool a=ReadAnchor(pose,left,out var l), b=ReadAnchor(pose,right,out var r);
-        if(!a && !b)return false;
-        if(a && b && Vector3.DistanceSquared(l,r)>.015f)return false;
-        center=a && b?(l+r)*.5f:a?l:r;
-        return Vector3.DistanceSquared(center,head) is >.0009f and <.09f;
-    }
-
-    unsafe bool PlayerAnchors(IPlayerCharacter who,out Vector3 mouth,out Vector3 crown,out float height){
-        mouth=crown=default;
+    unsafe bool PlayerCrown(IPlayerCharacter who,out Vector3 crown,out float height){
+        crown=default;
         height=1.65f;
         if(who==null || who.Address==0 || !who.IsValid() || who.ObjectIndex>=400)return false;
         var feet=who.Position;
         if(!float.IsFinite(feet.LengthSquared()))return false;
-        mouth=feet+Vector3.UnitY*(height*.915f);
         crown=feet+Vector3.UnitY*(height+.045f);
         if(!ChatButtonSupported)return true;
 
@@ -98,7 +82,6 @@ public sealed partial class Plugin {
         if(draw==null || !actor->IsReadyToDraw() || !draw->IsVisible)return false;
         float measured=actor->GetHeight();
         if(measured is >.45f and <4f)height=measured;
-        mouth=feet+Vector3.UnitY*(height*(height<1.2f?.83f:.915f));
         crown=feet+Vector3.UnitY*(height+.035f);
         if(draw->GetObjectType()!=Scene.ObjectType.CharacterBase)return true;
         var model=(Scene.CharacterBase*)draw;
@@ -133,26 +116,14 @@ public sealed partial class Plugin {
         var skull=World(head+Vector3.Transform(new Vector3(0,.052f,.025f)*unit,turn));
         float skullY=skull.Y+.116f*unit*scale.Y;
         float earY=float.NegativeInfinity;
-        var lips=head+Vector3.Transform(new Vector3(0,-.032f,race==7?.09f:.05f)*unit,turn);
-        int priority=0;
         for(int p=0;p<sk->PartialSkeletonCount;p++){
             var pose=(hkaPose*)sk->PartialSkeletons[p].HavokPoses[0];
             var indices=AnchorMap(pose);
             if(indices==null)continue;
-            // Face partials share the base pose's model space. Applying the head
-            // transform a second time here would make the pointer drift with turns.
-            if(priority<3 && LipCenter(pose,indices.LowerL,indices.LowerR,head,out var lip)){
-                lips=lip;priority=3;
-            }else if(priority<2 && LipCenter(pose,indices.LowerA,indices.LowerB,head,out lip)){
-                lips=lip;priority=2;
-            }else if(priority<1 && LipCenter(pose,indices.UpperL,indices.UpperR,head,out lip)){
-                lips=lip;priority=1;
-            }
             foreach(int i in indices.Ears)
                 if(ReadAnchor(pose,i,out var ear) && Vector3.DistanceSquared(ear,head)<.36f)
                     earY=MathF.Max(earY,World(ear).Y);
         }
-        mouth=World(lips);
         float extra=race==8 && earY>skullY+.08f?.035f:allowance;
         crown=new(skull.X,MathF.Max(skullY+extra,earY+.025f),skull.Z);
         return true;
