@@ -2,7 +2,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.1 preview · Dalamud API 15**
+**0.4.2 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -19,15 +19,32 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 ## Updating from 0.3.0
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.1. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.2. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
 ## Speech bubbles
 
-Say, Yell, Shout and PSO2 Chat text appear beside the speaker. The pointer follows the mouth when the model provides a face pose. When a speaker is out of view, their message floats on a screen edge without a pointer. It can attach for the remaining time once a matching name and home world are visible. A speaker's next line replaces the previous one.
+Your messages have priority above your head. If your head is off screen, your line stays near the top until you come back into view. Other players’ messages sit above them when space permits. If a picture or another message is in the way, a side bubble can point to the mouth. Off-screen speakers have a floating box without a pointer. A speaker’s next line replaces their last one.
 
-Use **Sharing & display → Speech channels** to opt into party, alliance, PvP team, Free Company, Linkshell, cross-world Linkshell and Tell messages. Those channels start off for a new install. These native lines stay on your screen and out of plugin history and sharing. They can appear in streams or screenshots. Test with `/pso2chat bubble On my way!` to simulate a speaker coming into view after 1.5 seconds.
+Say, Yell, Shout and PSO2 Chat text are enabled by default. Under **Sharing & display → Speech channels** you can also enable party, alliance, PvP team, Free Company, Linkshells, cross-world Linkshells and Tells. Native lines stay out of the chat history inside this plugin and out of sharing. Private messages may be visible in screenshots and streams.
+
+| Command | Result |
+| --- | --- |
+| `/pso2chat bubble On my way!` | Local preview of a regular bubble |
+| `/toge Let's go!` | Local preview with a spiked border |
+| `/moya Maybe tomorrow...` | Local preview with a cloud border and thought trail |
+| `/pso2chat share toge Let's go!` | Send an emphatic message to eligible Snowcloak pairs |
+| `/pso2chat relay moya Hmm...` | Send a thought to the chosen synced recipients on your configured relay |
+| `/pso2chat preview ci2 1 /toge Great!` | Try a captioned cut-in privately |
+
+If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. A style prefix at the start of a regular received chat line also sets the border on clients running this build. For example, if you send `/say /toge Let's go!` to nearby players, the prefix is still visible in the normal chat log. The plugin never sends an FFXIV line automatically.
+
+Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
+
+In **Sharing & display**, adjust the pop-up volume or disable sounds. Five original tones cover regular speech, emphasis, thoughts, Symbol Art and cut-ins. Rapid arrivals share a short cooldown.
+
+**Replace matching FFXIV bubbles for you and other players** is on by default on the supported game tools build. This only affects what you see. A matching player bubble is skipped during the frames when the plugin shows the same line. There is no change to your saved FFXIV options, chat log or NPC dialogue. Ambiguous repeats, unmatched text or an unsupported layout can leave both visible. Use `/pso2chat status` to check the build and the counts of native draws and matches since loading. Counts refer to render frames, not the number of messages.
 
 ## Chat button
 

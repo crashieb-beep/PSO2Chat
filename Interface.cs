@@ -63,7 +63,8 @@ public sealed partial class Plugin {
         } finally{ImGui.End();}
     }
     void Overlay(){
-        if(!prefs.Overlays){marquee.Clear();symbols.Clear();return;}
+        speechFrame++;
+        if(!prefs.Overlays){marquee.Clear();symbols.Clear();ownSymbol=null;return;}
         if(game.GameUiHidden)return;
         long now=Environment.TickCount64;
         marquee.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
@@ -72,6 +73,10 @@ public sealed partial class Plugin {
         if(view.Size.X<1||view.Size.Y<1)return;
         var d=ImGui.GetForegroundDrawList();
         BeginSymbols();
+        if(ownSymbol is {} own){
+            if(now-own.Start>=own.Duration)ownSymbol=null;
+            else ShowSymbol(own.Card,own.Start,(now-own.Start)/1000f,own.Duration/1000f);
+        }
         for(int i=0;i<prefs.Slots;i++){
             if(symbols.Slots[i] is {} art)
                 ShowSymbol(art.Value,art.Start,(now-art.Start)/1000f,art.Duration/1000f);
@@ -80,7 +85,7 @@ public sealed partial class Plugin {
             var item=card.Item;
             var t=(now-slot.Start)/1000f;
             var life=slot.Duration/1000f;
-            if(item.Art!=null && t<life)ShowSymbol(card,slot.Start,t,life);
+            if(!card.Own && item.Art!=null && t<life)ShowSymbol(card,slot.Start,t,life);
             if(item.Mood<0)continue;
             if(!prefs.Live || !live.TryTexture(i,slot,out var face,out var aspect,out var small,out var sample))continue;
             if(!slot.TryStartPortrait(now))continue;
@@ -112,7 +117,7 @@ public sealed partial class Plugin {
             Thumb(a,new(204,102));
         }
         if(c.Item.Missing!="")ImGui.TextDisabled("Missing picture "+c.Item.Missing+" - import its picture code in Library.");
-        if(c.Item.Text!=""){ImGui.PushTextWrapPos();ImGui.TextUnformatted(c.Item.Text);ImGui.PopTextWrapPos();}
+        if(c.Item.Text!=""){ImGui.PushTextWrapPos();ImGui.TextUnformatted(BalloonText.Parse(c.Item.Text).Text);ImGui.PopTextWrapPos();}
         ImGui.Separator();ImGui.PopID();
     }
     void ChatPane(){
@@ -130,7 +135,8 @@ public sealed partial class Plugin {
                 for(int i=0;i<feed.Count;i++)CardView(feed[i],i);
                 if(scroll){ImGui.SetScrollHereY(1);scroll=false;}
             }ImGui.EndChild();
-            ImGui.SetNextItemWidth(-1);ImGui.InputTextWithHint("##line","Write a message",ref draft,Protocol.MaxText+1);
+            ImGui.SetNextItemWidth(-1);ImGui.InputTextWithHint("##line","Write a message • /toge for emphasis or /moya for thoughts",ref draft,4*Protocol.MaxText+1);
+            if(draft.Length>Protocol.MaxText)ImGui.TextColored(Amber,$"{draft.Length} / {Protocol.MaxText} characters. Shorten the message to continue.");
             if(selected==null)ImGui.Checkbox("Cut-in",ref useCut);
             else ImGui.Checkbox("Combine with cut-in for this post",ref combine);
             Same();if(ImGui.Button(selected==null?"Choose Symbol Art":"Remove symbol")){if(selected!=null)Pick(null);else tab=1;}
@@ -152,8 +158,10 @@ public sealed partial class Plugin {
             Same();if(ImGui.Button("Copy chat cue"))CopyCue();
             if(prefs.Snow && snow.Ready){Same();if(ImGui.Button("Share with Snowcloak pairs"))Send();}
             if(relay.Ready && ImGui.Button("Share via relay"))SendRelay();
-            ImGui.TextDisabled("Chat cue preview");
-            ImGui.PushTextWrapPos();ImGui.TextUnformatted(Protocol.Cue(Compose()));ImGui.PopTextWrapPos();
+            if(draft.Length<=Protocol.MaxText){
+                ImGui.TextDisabled("Chat cue preview");
+                ImGui.PushTextWrapPos();ImGui.TextUnformatted(Protocol.Cue(Compose()));ImGui.PopTextWrapPos();
+            }
             if(prefs.Snow && snow.Ready)ImGui.TextColored(Amber,"Snowcloak sharing reaches all eligible pairs.");
         }ImGui.EndChild();
         Same();

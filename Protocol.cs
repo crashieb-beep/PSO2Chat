@@ -39,6 +39,7 @@ public static class Protocol
             args=tokens.Length==2?tokens[1]:"";
         }
         else if(tokens[0].Length>0)return false;
+        if(args.Length>MaxText)return false;
         result=new(Clean(args),command[3]-'1',null,Angle:angle);
         return true;
     }
@@ -89,7 +90,9 @@ public static class Protocol
         if(s==null||s.Length>220||!s.StartsWith("[PSO2 ",StringComparison.Ordinal))return null;
         int end=s.IndexOf(']');
         if(end<7||end>48 || (end+1<s.Length && s[end+1]!=' '))return null;
-        string text=Clean(s[(end+1)..]);
+        var content=s[(end+1)..].Trim();
+        if(content.Length>MaxText)return null;
+        string text=Clean(content);
         int mood=-1,angle=DefaultAngle;SymbolArt? art=null;string missing="";
         string[] parts=s[6..end].Split(' ');
         if(parts.Length>2)return null;

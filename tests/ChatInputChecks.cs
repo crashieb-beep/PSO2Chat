@@ -1,11 +1,58 @@
 namespace SignalChat;
 
 internal static class ChatInputChecks {
+    static void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
+
+    static void CheckStyles(ChatInput input,SymbolArt art){
+        static void Reject(ChatInput input,string line){
+            Check(input.Post(line,out var delivery,out var error)==null && delivery==ChatInput.Delivery.Local &&
+                error.Length>0,"Invalid post must stay local: "+line);
+        }
+        foreach(string token in new[]{"/toges","/moya!","/moyashi","/t\u043Ege","//toge","//moya"}){
+            string line=token+" Hello";
+            Check(BalloonText.Parse(line)==new BalloonText(BubbleStyle.Normal,line),"Literal lookalike "+token);
+            Reject(input,"share "+line);
+            Reject(input,"cue "+line);
+        }
+        const string body="share sa2  /ci1 2 Cafe\u0301 🦊";
+        foreach(var (token,style) in new[]{("/toge",BubbleStyle.Burst),("/moya",BubbleStyle.Thought)}){
+            var expected=new Message(token+" "+body,-1,null);
+            var display=new BalloonText(style,body);
+            Check(BalloonText.Parse(token.ToUpperInvariant()+"   "+body)==display,"Style prefix only "+token);
+            string literal="Try "+token+" here";
+            Check(BalloonText.Parse(literal)==new BalloonText(BubbleStyle.Normal,literal),"Embedded style "+token);
+            Check(input.Post("/sa1 "+expected.Text,out var mode,out _)==expected with {Art=art} &&
+                mode==ChatInput.Delivery.Local,"Styled picture caption "+token);
+            Check(input.Post("ci2 3 "+expected.Text,out mode,out _)==expected with {Mood=1,Angle=3} &&
+                mode==ChatInput.Delivery.Local,"Styled cut-in caption "+token);
+
+            string limit=token+" "+new string('x',Protocol.MaxText-token.Length-3)+"🦊";
+            var full=new Message(limit,-1,null);
+            foreach(var (prefix,delivery) in new[]{("",ChatInput.Delivery.Local),("preview ",ChatInput.Delivery.Local),
+                    ("share ",ChatInput.Delivery.Share),("cue ",ChatInput.Delivery.Cue)}){
+                foreach(string command in new[]{token,token[1..].ToUpperInvariant()}){
+                    var post=input.Post(prefix+command+"   "+body,out mode,out var error);
+                    Check(post==expected && mode==delivery && error=="" && BalloonText.Parse(post.Text)==display,
+                        "Styled delivery "+prefix+command);
+                }
+                Check(input.Post(prefix+limit,out mode,out _)==full && mode==delivery,"Exact style limit "+prefix+token);
+                Reject(input,prefix+limit+"x");
+                Reject(input,prefix+token+"   ");
+                Reject(input,prefix+token+" \u0001\uE001");
+            }
+            const long now=1760000000;
+            Check(Protocol.Unpack(Protocol.Pack(full,now),now,out _)==full,"Styled packet round trip "+token);
+            string cue=Protocol.Cue(full);
+            Check(Protocol.ReadCue(cue,[])==full && Protocol.ReadCue(cue+"x",[])==null,"Styled cue limit "+token);
+        }
+        Console.WriteLine("Bubble styles, literal captions, private defaults, sharing, cues and message limits passed.");
+    }
+
     public static void Run(SymbolArt art){
         var other=new SymbolArt([1,2],1,1);
         var cached=new SymbolArt([3,4],1,1);
         var input=new ChatInput([other,art],[cached],new HashSet<string>{art.Key});
-        static void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
+        CheckStyles(input,other);
         Check(input.Find("1")==other && input.Find("2")==art && input.Find("f1")==art &&
             input.Find("R1")==cached && input.Find(art.Key.ToLowerInvariant())==art,"Picture selectors");
         foreach(string line in new[]{"share","preview","share preview ci1 1","sa","sa 3","sa -1","sa f0","sa r2",

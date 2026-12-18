@@ -47,10 +47,12 @@ public sealed partial class Plugin {
            verb.StartsWith("ci",StringComparison.Ordinal))return false;
         var input=new ChatInput(shelf,recent,favorites);
         switch(verb){
+            case "toge" or "moya":
+                StyleCommand("/"+verb,rest);break;
             case "test" when rest=="":
                 RunPortraitCheck();break;
             case "status" when rest=="":
-                CommandNote($"{BuildName} • Tools {LivePortraits.ToolVersion} • Live {prefs.Live} • Pop-ups {prefs.Overlays} • {live.Status}");break;
+                CommandNote($"{BuildName} • Tools {LivePortraits.ToolVersion} • Live {prefs.Live} • Pop-ups {prefs.Overlays} • Native bubble replacement {NativeState} • {live.Status}");break;
             case "relay":
                 var relayPost=input.Post(rest,out var delivery,out var errorText);
                 if(relayPost==null || delivery!=ChatInput.Delivery.Local ||
@@ -63,9 +65,10 @@ public sealed partial class Plugin {
             case "bubble":
                 SpeechPreview(rest);CommandNote(notice);break;
             case "help" or "?":
+                CommandNote("/toge Hello for emphasis • /moya Hello for thoughts. Use /pso2chat share toge Hello to broadcast via Snowcloak.");
                 CommandNote("/pso2chat test runs a private cut-in. /pso2chat status shows your build and preview status.");
                 CommandNote("/pso2chat relay sa1 or /pso2chat relay ci2 1 sends through your connected self-hosted relay.");
-                CommandNote("/pso2chat bubble Hello • test a private side-to-shoulder speech bubble.");
+                CommandNote("/pso2chat bubble Hello • test a private bubble above your head.");
                 CommandNote("/ci1 to /ci9 + angle 1–5 + optional text. Use /pso2chat preview ci8 2 for a local test.");
                 CommandNote("/pso2chat list [saved|favorites|recent] [page]  •  /pso2chat import  •  /pso2chat library");
                 CommandNote("Local Symbol Art • /sa1  •  /sa1 Hello  •  /sa1 ci8 2 Hello for both  •  /pso2chat sa f1 for a favorite or sa r1 for a recent picture");

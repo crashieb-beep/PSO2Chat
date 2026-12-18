@@ -25,6 +25,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly ITextureProvider textures;
     readonly IPluginLog log;
     readonly SnowBridge snow;
+    readonly PopupAudio popupAudio=new();
     readonly List<string> aliases=[];
     readonly LivePortraits live;
     readonly string file;
@@ -53,6 +54,9 @@ public sealed partial class Plugin : IDalamudPlugin {
         public float Duration {get;set;}=4.5f;
         public float Height {get;set;}=.19f;
         public int Slots {get;set;}=8;
+        public int PopupVolume {get;set;}=35;
+        public bool PopupSounds {get;set;}=true;
+        public bool ReplaceNative {get;set;}=true;
         public bool SpeechBubbles {get;set;}=true;
         public SpeechChannel Speech {get;set;}=SpeechChannel.Default;
         public bool SymbolBubbles {get;set;}=true;
@@ -72,7 +76,7 @@ public sealed partial class Plugin : IDalamudPlugin {
 
 
     Prefs prefs=new();
-    public Plugin(IDalamudPluginInterface pi,IFramework framework,IObjectTable actors,ICommandManager commands,IChatGui chat,ITextureProvider textures,IPluginLog log,IClientState client,ICondition condition,IDataManager data,IGameGui game) {
+    public Plugin(IDalamudPluginInterface pi,IFramework framework,IObjectTable actors,ICommandManager commands,IChatGui chat,ITextureProvider textures,IPluginLog log,IClientState client,ICondition condition,IDataManager data,IGameGui game,IAddonLifecycle events) {
         this.pi=pi;this.framework=framework;this.actors=actors;this.commands=commands;
         this.chat=chat;this.game=game;this.textures=textures;this.log=log;
         var folder=pi.GetPluginConfigDirectory();
@@ -83,6 +87,11 @@ public sealed partial class Plugin : IDalamudPlugin {
         snow=new(pi,FromSnow);
         if(commands.AddHandler(Cmd,new CommandInfo(OnCommand){HelpMessage="Open PSO2 Chat. Use /pso2chat help for commands or /pso2chat preview ci2 1 to test locally."}))aliases.Add(Cmd);
         else log.Warning("Another plugin owns /pso2chat. Use the plugin settings button to open PSO2 Chat.");
+        foreach(string alias in new[]{"/toge","/moya"}){
+            var info=new CommandInfo(StyleCommand){HelpMessage=alias=="/moya"?
+                "PSO2 Chat • preview a thought bubble locally.":"PSO2 Chat • preview an emphatic bubble locally."};
+            if(!commands.Commands.ContainsKey(alias) && commands.AddHandler(alias,info))aliases.Add(alias);
+        }
         for(int i=1;i<=9;i++){
             string alias="/ci"+i;
             if(commands.AddHandler(alias,new CommandInfo(CutCommand){HelpMessage=$"PSO2 Chat • {Protocol.Poses[i-1]}. Optional angle 1-5, then text. Local by default."}))aliases.Add(alias);
@@ -101,6 +110,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Settings;pi.UiBuilder.OpenMainUi+=Open;
         framework.Update+=Tick;chat.ChatMessageUnhandled+=OnChat;
+        StartBubbles(events);
     }
     void Load(){
         if(!File.Exists(file))return;
@@ -108,6 +118,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(new FileInfo(file).Length>512000)throw new InvalidDataException();
             var p=JsonSerializer.Deserialize<Prefs>(File.ReadAllBytes(file))??throw new InvalidDataException();
             p.Speech&=SpeechChannel.All;
+            p.PopupVolume=Math.Clamp(p.PopupVolume,0,100);
             p.Lighting=p.Lighting.Clamped();
             p.Scale=Math.Clamp(p.Scale,.65f,1.6f);p.Height=Math.Clamp(p.Height,.03f,.85f);p.Duration=Math.Clamp(p.Duration,2,9);
             foreach(string saved in p.Art.Take(ChatInput.SavedLimit)){
@@ -154,7 +165,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             default:open=!open;break;
         }
     }
-    void Clear(){localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
+    void Clear(){localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";ownSymbol=null;BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
     List<nint>? Addresses(string id){
         try{
             var ipc=pi.GetIpcSubscriber<List<nint>>(id+".GetHandledAddresses");
@@ -214,16 +225,26 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Pick(SymbolArt? picture){selected=picture;combine=false;if(picture!=null)useCut=false;}
     Message Compose(){
         bool cut=selected==null?useCut:combine;
-        return new(Protocol.Clean(draft),cut?mood:-1,selected,Angle:cut?angle:Protocol.DefaultAngle);
+        return new(draft.Length>Protocol.MaxText?draft:Protocol.Clean(draft),cut?mood:-1,selected,Angle:cut?angle:Protocol.DefaultAngle);
     }
     bool Ready(Message m){
+        if(m.Text.Length>Protocol.MaxText){notice="Keep the message within 150 characters. Nothing sent.";return false;}
         if(m.Mood>=0 && !prefs.Live){notice="Turn on live cut-ins under Sharing & display first.";open=true;tab=3;return false;}
         if(m.Mood<0 && m.Text==""&&m.Art==null){notice="Add text, a picture or a cut-in.";return false;}
         return true;
     }
+    void StyleCommand(string cmd,string args){
+        string text=string.IsNullOrWhiteSpace(args)?(cmd=="/moya"?"Thinking it over…":"Here we go!"):args.Trim();
+        SpeechPreview(cmd+" "+text);
+        if((EnabledSpeech&SpeechChannel.Plugin)==0 || actors.LocalPlayer==null)CommandNote(notice);
+    }
+    void PopupSound(int sound){
+        if(prefs.PopupSounds && prefs.Overlays && prefs.PopupVolume>0 && !game.GameUiHidden)
+            popupAudio.Play(sound,prefs.PopupVolume);
+    }
     void CutCommand(string cmd,string args){
         if(!Protocol.Command(cmd,args,out var item)){
-            notice="Use /ci1 to /ci9, optionally followed by angle 1-5 and text.";CommandNote(notice);return;
+            notice="Use /ci1 to /ci9, an optional angle 1-5 and up to 150 characters.";CommandNote(notice);return;
         }
         if(!Ready(item)){CommandNote(notice);return;}
         if(!prefs.Overlays){CommandNote("Enable pop-ups in /pso2chat settings before using /ci. Nothing sent.");return;}
@@ -249,14 +270,20 @@ public sealed partial class Plugin : IDalamudPlugin {
         PostInlineArt(card);
         var speaker=new SpeakerKey(card.ObjectId,card.World,card.Speaker);
         bool portrait=prefs.Live && card.Item.Mood>=0 && speaker.IsValid;
-        // A live cut-in already has a caption. Plain posts and captioned pictures
-        // can speak independently without creating a portrait.
-        if(!portrait && (EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
+        // Keep speech available for both sides, even with a cut-in.
+        if((EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
             var from=new SpeechSource(card.Speaker,card.World,card.Own);
             speech.Add(new(from,card.Item.Text,SpeechChannel.Plugin,"PSO2",Environment.TickCount64),
                        prefs.Slots,prefs.Duration,card.ObjectId);
+        }else if(card.Item.Art!=null && (prefs.SymbolBubbles || prefs.SymbolDock || prefs.InlineArt)){
+            PopupSound(3);
+        }else if(portrait){
+            PopupSound(4);
         }
-        if(prefs.Overlays && (card.Item.Art!=null || portrait))
+        // The local picture can appear immediately even with a full portrait queue.
+        if(prefs.Overlays && card.Own && card.Item.Art!=null)
+            ownSymbol=new(card,Environment.TickCount64,(long)(prefs.Duration*1000));
+        if(prefs.Overlays && ((!card.Own && card.Item.Art!=null) || portrait))
             (portrait?marquee:symbols).Add(card,Environment.TickCount64,prefs.Slots,(long)(prefs.Duration*1000),
                 waitForPortrait:portrait,hasSymbol:card.Item.Art!=null,speaker:speaker);
     }
@@ -292,10 +319,11 @@ public sealed partial class Plugin : IDalamudPlugin {
         notice=m.Art!=null?"Copied. Friends need this picture saved or cached first.":"Copied. Paste into a party, tell or say message.";
     }
     public void Dispose(){
+        StopBubbles();
         chat.ChatMessageUnhandled-=OnChat;framework.Update-=Tick;
         pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Settings;pi.UiBuilder.OpenMainUi-=Open;
         foreach(var alias in aliases)commands.RemoveHandler(alias);
-        relay.Dispose();live.Dispose();
+        popupAudio.Dispose();relay.Dispose();live.Dispose();
         DisposeInlineArt();snow.Dispose();Save();Clear();ClosePictures();
     }
 }

@@ -64,11 +64,18 @@ internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<Sym
             }
         }
         Message result;
-        if(word=="" && picture!=null)result=new(Protocol.Clean(tail),-1,picture);
+        if(word=="" && picture!=null){
+            if(tail.Length>Protocol.MaxText){error="Picture captions allow up to 150 characters.";return null;}
+            result=new(Protocol.Clean(tail),-1,picture);
+        }else if(BalloonText.StyleFor(word.StartsWith('/')?word:"/"+word)!=BubbleStyle.Normal){
+            var spoken=(word.StartsWith('/')?word:"/"+word)+" "+tail;
+            if(spoken.Length>Protocol.MaxText || Protocol.Clean(tail).Length==0){error="Enter a line of up to 150 characters including the style.";return null;}
+            result=new(Protocol.Clean(spoken),-1,null);
+        }
         else{
             string token=word.StartsWith('/')?word:"/"+word;
             if(!Protocol.Command(token,tail,out var cut)){
-                error="Use ci1 to ci9, with an optional angle from 1 to 5 before your message.";
+                error="Use ci1 to ci9, with an optional angle 1 to 5 and up to 150 characters.";
                 return null;
             }
             result=cut with {Art=picture};

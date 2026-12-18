@@ -12,6 +12,10 @@ namespace SignalChat;
 public sealed partial class Plugin {
     readonly ConcurrentQueue<Utterance> queuedSpeech=new();
     readonly SpeechFeed speech=new();
+    sealed record SelfIdentity(string Name,uint World);
+    sealed record LocalLine(Utterance Message);
+    volatile SelfIdentity? localSpeaker;
+    LocalLine? nextLocal;
     long nextSpeakerCheck;
     SpeechChannel EnabledSpeech=>prefs.Overlays && prefs.SpeechBubbles ? prefs.Speech : SpeechChannel.None;
 
@@ -36,54 +40,75 @@ public sealed partial class Plugin {
         if(m.IsHandled)return;
         var (channel,label)=SpeechKind(m.LogKind);
         if(channel==SpeechChannel.None)return;
-        bool mine=m.LogKind==XivChatType.TellOutgoing ||
-            (m.LogKind!=XivChatType.TellIncoming && m.SourceKind==XivChatRelationKind.LocalPlayer);
-        bool allowCue=(mine || prefs.Cues) && m.LogKind is
-            (XivChatType.Party or XivChatType.CrossParty or XivChatType.TellIncoming or XivChatType.TellOutgoing or XivChatType.Say);
-        bool show=(EnabledSpeech&channel)!=0 && queuedSpeech.Count<32;
-        if(!allowCue && !show)return;
+        bool show=(EnabledSpeech&channel)!=0;
+        bool supportsCues=m.LogKind is XivChatType.Party or XivChatType.CrossParty or
+            XivChatType.TellIncoming or XivChatType.TellOutgoing or XivChatType.Say;
+        bool replacing=prefs.ReplaceNative && bubbleEvents!=null && EnabledSpeech!=SpeechChannel.None;
+        if(!show && !supportsCues && !replacing)return;
         try{
             if(m.OriginalMessage.ByteLength>2048 || m.OriginalSender.ByteLength>512)return;
             var original=m.OriginalMessage.ExtractText();
+            var now=Environment.TickCount64;
+            long nativeId=replacing?nativeMatches.Observe(SpeechFeed.Clean(original,2048),now):0;
             bool cue=original.StartsWith("[PSO2 ",StringComparison.Ordinal);
-            if(cue && (!allowCue || pending.Count>=32 || m.OriginalMessage.ByteLength>768))return;
+            if(cue && (!supportsCues || pending.Count>=32 || m.OriginalMessage.ByteLength>768))return;
             if(!cue && !show)return;
-            var from=mine?null:SeString.Parse(m.OriginalSender.Data.Span).Payloads.OfType<PlayerPayload>().SingleOrDefault();
+            var me=localSpeaker;
+            var from=SeString.Parse(m.OriginalSender.Data.Span).Payloads.OfType<PlayerPayload>().FirstOrDefault();
+            var originalName=from?.PlayerName??SpeechFeed.Clean(m.OriginalSender.ExtractText());
+            bool mine=SpeechFeed.IsOwn(m.LogKind==XivChatType.TellOutgoing,m.LogKind==XivChatType.TellIncoming,
+                me?.Name??"",me?.World??0,originalName,from?.World.RowId??0,from!=null);
+            if(cue && !mine && !prefs.Cues)return;
             if(cue){
                 if(mine)pending.Enqueue(("",0,original));
                 else if(from!=null && from.World.RowId!=0)pending.Enqueue((from.PlayerName,from.World.RowId,original));
                 return;
             }
-            string text=SpeechFeed.Clean(m.Message.TextValue);
+            string text=SpeechFeed.Clean(m.Message.TextValue,2048);
             if(text.Length==0)return;
             // A plain display name can label a side box, never link a game object.
-            string name=mine?"":from?.PlayerName ?? SpeechFeed.Clean(m.Sender.TextValue);
+            if(mine){
+                if(me!=null)Interlocked.Exchange(ref nextLocal,new LocalLine(
+                    new(new(me.Name,me.World,true),text,channel,label,now,nativeId)));
+                return;
+            }
+            if(queuedSpeech.Count>=32)return;
+            string name=from?.PlayerName ?? SpeechFeed.Clean(m.Sender.TextValue);
             if(name.Length>64)name=Protocol.Clean(name[..64]);
-            if(!mine && name.Length==0)name="Unknown speaker";
-            var speaker=new SpeechSource(name,from?.World.RowId??0,mine);
-            queuedSpeech.Enqueue(new(speaker,text,channel,label,Environment.TickCount64));
+            if(name.Length==0)name="Unknown speaker";
+            var speaker=new SpeechSource(name,from?.World.RowId??0,false);
+            queuedSpeech.Enqueue(new(speaker,text,channel,label,now,nativeId));
         }catch(Exception){ /* Never record chat payloads in diagnostics. */ }
     }
 
     void ClearSpeech(){
+        Interlocked.Exchange(ref nextLocal,null);
         queuedSpeech.Clear();
         speech.Lines.Clear();
+        nativeMatches.Clear();
         nextSpeakerCheck=0;
     }
     void TickSpeech(long now,bool logged){
+        var self=actors.LocalPlayer;
+        if(!logged || self==null)localSpeaker=null;
+        else if(localSpeaker is not {} prior || prior.World!=self.HomeWorld.RowId || prior.Name!=self.Name.TextValue)
+            localSpeaker=new(self.Name.TextValue,self.HomeWorld.RowId);
         var channels=EnabledSpeech;
         if(!logged || channels==SpeechChannel.None || game.GameUiHidden){
-            if(!queuedSpeech.IsEmpty || speech.Lines.Count!=0)ClearSpeech();
+            if(nextLocal!=null || !queuedSpeech.IsEmpty || speech.Lines.Count!=0)ClearSpeech();
             return;
         }
         speech.Trim(now,prefs.Slots,channels);
+        if(Interlocked.Exchange(ref nextLocal,null) is {} latest && self!=null){
+            var mine=latest.Message;
+            if((channels&mine.Channel)!=0 && mine.From.Matches(self.Name.TextValue,self.HomeWorld.RowId))
+                speech.Add(mine,prefs.Slots,prefs.Duration,self.GameObjectId);
+        }
         for(int i=0;i<16 && queuedSpeech.TryDequeue(out var msg);i++){
-            if((channels&msg.Channel)==0 || now-msg.Time>2000 || actors.LocalPlayer is not {} me)continue;
+            if((channels&msg.Channel)==0 || now-msg.Time>2000 || self==null)continue;
             var source=msg.From;
-            if(source.Local || source.Matches(me.Name.TextValue,me.HomeWorld.RowId))
-                source=new(me.Name.TextValue,me.HomeWorld.RowId,true);
-            if(!source.Local && muted.Contains(source.Name))continue;
-            speech.Add(msg with {From=source},prefs.Slots,prefs.Duration,source.Local?me.GameObjectId:0);
+            if(muted.Contains(source.Name))continue;
+            speech.Add(msg,prefs.Slots,prefs.Duration);
         }
         if(now<nextSpeakerCheck || speech.Lines.Count==0)return;
         nextSpeakerCheck=now+150;
@@ -101,7 +126,7 @@ public sealed partial class Plugin {
         }
         if(!missing)return;
         foreach(var p in actors.PlayerObjects.OfType<IPlayerCharacter>()){
-            if(p.ObjectIndex>=400 || !p.IsValid() || !p.IsTargetable)continue;
+            if(p.ObjectIndex is 0 or >=400 || !p.IsValid() || !p.IsTargetable)continue;
             uint world=p.HomeWorld.RowId;
             if(world==0)continue;
             string? name=null;
@@ -116,14 +141,16 @@ public sealed partial class Plugin {
             if(found[i]!=0 && found[i]!=ulong.MaxValue)speech.Lines[i].ObjectId=found[i];
     }
 
-    Vector2? Mouth(SpeechLine line,float scale,out float radius){
+    Vector2? Mouth(SpeechLine line,float scale,out float radius,out Vector2? crown){
+        crown=null;
         radius=14*scale;
         var speaker=line.Post.From;
         var who=speaker.Local?actors.LocalPlayer:line.ObjectId==0?null:actors.SearchById(line.ObjectId) as IPlayerCharacter;
         if(who==null || who.Address==0 || !who.IsValid() || who.ObjectIndex>=400 ||
            (!speaker.Local && !who.IsTargetable) ||
            !line.IsCurrent(who.Name.TextValue,who.HomeWorld.RowId,who.GameObjectId))return null;
-        if(!PlayerAnchors(who,out var anchor,out _,out float height))return null;
+        if(!PlayerAnchors(who,out var anchor,out var top,out float height))return null;
+        if(game.WorldToScreen(top,out var head,out bool inView) && inView && float.IsFinite(head.LengthSquared()))crown=head;
         if(!game.WorldToScreen(anchor,out var point) || !float.IsFinite(point.X) || !float.IsFinite(point.Y))return null;
         if(game.WorldToScreen(anchor-Vector3.UnitY*height*.24f,out var below)){
             float span=Vector2.Distance(point,below)*.48f;
@@ -136,35 +163,57 @@ public sealed partial class Plugin {
         long now=Environment.TickCount64;
         // Reserve established slots first. Never send mouse or keyboard input to a balloon.
         foreach(var line in speech.Lines){
-            if(now>=line.Until || (line.Post.Channel&EnabledSpeech)==0 ||
-               (!line.Post.From.Local && muted.Contains(line.Post.From.Name)))continue;
-            var point=Mouth(line,scale,out var radius);
-            SpeechDisplay.Draw(d,line,now,artView,occupied,point,radius,scale);
+            if(line.Post.From.Local || now>=line.Until || (line.Post.Channel&EnabledSpeech)==0 ||
+               muted.Contains(line.Post.From.Name))continue;
+            var point=Mouth(line,scale,out var radius,out var crown);
+            if(SpeechDisplay.Draw(d,line,now,artView,occupied,point,radius,scale,crown))NotifyLine(line);
         }
     }
 
+    void NotifyLine(SpeechLine line){
+        line.DrawFrame=speechFrame;
+        lastOverlay=Environment.TickCount64;
+        if(line.Notified)return;
+        line.Notified=true;
+        PopupSound((int)BalloonText.Parse(line.Post.Text).Style);
+    }
     void SpeechPreview(string text){
         if(actors.LocalPlayer is not {} me){notice="Log in to preview a speech bubble.";return;}
         if((EnabledSpeech&SpeechChannel.Plugin)==0){
             notice="Enable pop-ups, speech bubbles and PSO2 Chat text in Sharing & display.";return;
         }
         var source=new SpeechSource(me.Name.TextValue,me.HomeWorld.RowId,true);
-        string message=SpeechFeed.Clean(text);
+        string message=SpeechFeed.Clean(text,2048);
         if(message=="")message="Ready when you are!";
         speech.Add(new(source,message,SpeechChannel.Plugin,"PREVIEW",Environment.TickCount64),
-                   prefs.Slots,Math.Max(6,prefs.Duration),me.GameObjectId,1500);
-        notice="Local preview. The side box attaches after 1.5 seconds.";
+                   prefs.Slots,Math.Max(6,prefs.Duration),me.GameObjectId);
+        notice="Private preview above your head. Nothing sent.";
     }
 
     void SpeechOptions(){
+        bool sounds=prefs.PopupSounds;
+        if(ImGui.Checkbox("Chat pop-up sounds",ref sounds)){prefs.PopupSounds=sounds;Changed();}
+        if(sounds){
+            int volume=prefs.PopupVolume;
+            ImGui.SetNextItemWidth(240);
+            if(ImGui.SliderInt("Pop-up volume",ref volume,0,100,"%d%%",ImGuiSliderFlags.AlwaysClamp)){
+                prefs.PopupVolume=Math.Clamp(volume,0,100);Changed();
+            }
+        }
         bool enabled=prefs.SpeechBubbles;
-        if(ImGui.Checkbox("Speech bubbles beside players",ref enabled)){
+        if(ImGui.Checkbox("Speech bubbles for players",ref enabled)){
             prefs.SpeechBubbles=enabled;
             if(!enabled)ClearSpeech();
             Changed();
         }
+        if(enabled && bubbleEvents!=null){
+            bool replace=prefs.ReplaceNative;
+            if(ImGui.Checkbox("Replace matching FFXIV bubbles for you and other players",ref replace)){
+                prefs.ReplaceNative=replace;nativeMatches.Clear();Changed();
+            }
+        }else if(enabled)ImGui.TextDisabled("Native bubble replacement unavailable on this game tools build.");
         if(!enabled || !ImGui.CollapsingHeader("Speech channels"))return;
-        ImGui.TextWrapped("Only on this PC. Private messages can appear in screenshots or streams. Distant speakers appear at the sides until they come into view.");
+        ImGui.TextWrapped("Speech follows each player overhead. Your messages get priority. Private messages can appear in screenshots or streams. Distant speakers appear at the sides until they come into view.");
         void Channel(string label,SpeechChannel c){
             bool b=(prefs.Speech&c)!=0;
             if(ImGui.Checkbox(label,ref b)){
@@ -179,6 +228,9 @@ public sealed partial class Plugin {
         Channel("Linkshells and cross-world linkshells",SpeechChannel.Linkshell);
         Channel("Incoming and outgoing Tells",SpeechChannel.Tell);
         Channel("PSO2 Chat text",SpeechChannel.Plugin);
-        if(ActionButton("Preview speech bubble"))SpeechPreview("");
+        ImGui.TextWrapped("/toge adds emphasis. /moya is a thought bubble. These previews stay on this PC.");
+        if(ActionButton("Normal bubble"))SpeechPreview("");
+        Same();if(ImGui.Button("Emphasis"))StyleCommand("/toge","");
+        Same();if(ImGui.Button("Thought"))StyleCommand("/moya","");
     }
 }

@@ -7,6 +7,8 @@ namespace SignalChat;
 public sealed partial class Plugin
 {
     // All coordinates are ImGui desktop coordinates. Never hold an actor or addon across frames.
+    readonly record struct PinnedSymbol(Card Card,long Start,long Duration);
+    PinnedSymbol? ownSymbol;
     readonly record struct ArtPost(Card Card, ImTextureID Texture, float Alpha, long Start);
     static readonly string[] ChatPanels = ["ChatLogPanel_0", "ChatLogPanel_1", "ChatLogPanel_2", "ChatLogPanel_3", "ChatLog"];
     readonly List<ArtRect> occupied = new(22);
@@ -82,6 +84,8 @@ public sealed partial class Plugin
             occupied.Add(rect);
             main ??= rect;
         }
+        // Reserve local bubbles before trying to fit the chat strip or any other posts.
+        DrawOwnOverhead(ImGui.GetForegroundDrawList(),scale);
         var draw = ImGui.GetBackgroundDrawList();
         if (prefs.SymbolDock && main is {} panel)
         {
@@ -98,14 +102,77 @@ public sealed partial class Plugin
         foreach (var post in artPosts)
         {
             var card = post.Card;
-            var who = card.Own ? actors.LocalPlayer : card.ObjectId == 0 ? null : actors.SearchById(card.ObjectId) as IPlayerCharacter;
+            if(card.Own)continue;
+            var who = card.ObjectId == 0 ? null : actors.SearchById(card.ObjectId) as IPlayerCharacter;
             if (who == null || !who.IsValid() || (card.ObjectId != 0 && who.GameObjectId != card.ObjectId) ||
                 (card.World != 0 && who.HomeWorld.RowId != card.World) ||
-                (!card.Own && (!who.IsTargetable || who.Name.TextValue != card.Speaker))) continue;
+                (!who.IsTargetable || who.Name.TextValue != card.Speaker)) continue;
             // All head positions are world points. Apply the small gap only after projection.
             if (!PlayerAnchors(who, out _, out var crown, out _) ||
                 !game.WorldToScreen(crown, out var screen) || !float.IsFinite(screen.X) || !float.IsFinite(screen.Y)) continue;
             ActorSymbol(draw, post, SymbolLayout.Tip(screen, prefs.SymbolGap, scale), scale);
+        }
+    }
+
+    static Vector2 TileSize(SymbolArt art)
+    {
+        float aspect=(float)art.Width/art.Height;
+        return new(Math.Clamp(105*aspect+16,128,202),Math.Min(105,186/aspect)+33);
+    }
+
+    Vector2? ProjectLocalHead(IPlayerCharacter me)
+    {
+        if(!me.IsValid() || me.Address==0)return null;
+        // The character can be briefly hidden while appearance changes load.
+        // Never reuse a cached pointer or another player's last position.
+        if(!PlayerAnchors(me,out _,out var crown,out float height))
+            crown=me.Position+Vector3.UnitY*(height+.04f);
+        if(!float.IsFinite(crown.LengthSquared()) ||
+           !game.WorldToScreen(crown,out var p,out var inView) || !inView ||
+           !float.IsFinite(p.X) || !float.IsFinite(p.Y))return null;
+        return p;
+    }
+
+    void DrawOwnOverhead(ImDrawListPtr draw,float scale)
+    {
+        if(actors.LocalPlayer is not {} me)return;
+        long now=Environment.TickCount64;
+        SpeechLine? line=null;
+        foreach(var entry in speech.Lines)
+            if(entry.Post.From.Local && now<entry.Until && (entry.Post.Channel&EnabledSpeech)!=0 &&
+               entry.Post.From.Matches(me.Name.TextValue,me.HomeWorld.RowId)){
+                line=entry;
+                break;
+            }
+        ArtPost? picture=null;
+        if(prefs.SymbolBubbles)
+            foreach(var post in artPosts)
+                if(post.Card.Own && post.Card.World==me.HomeWorld.RowId && post.Card.Speaker==me.Name.TextValue){
+                    picture=post;
+                    break;
+                }
+        if(line==null && picture==null)return;
+        var metrics=line==null ? default : SpeechDisplay.Measure(line,artView,scale);
+        Vector2 artSize=picture is {} tile ? TileSize(tile.Card.Item.Art!) : Vector2.Zero;
+        float inset=metrics.Flow.Style==BubbleStyle.Normal?0:13*scale;
+        var adjusted=new ArtRect(artView.Start+new Vector2(inset),artView.End-new Vector2(inset));
+        var column=OwnColumn.Place(adjusted,ProjectLocalHead(me),metrics.Size,artSize,scale,
+            picture.HasValue ? prefs.SymbolGap : 5);
+        if(column.Text is {} box && line!=null){
+            var place=new SpeechPlacement(box,column.Tip,false);
+            occupied.Add(new(place.Bounds.Start-new Vector2(inset),place.Bounds.End+new Vector2(inset)));
+            SpeechDisplay.Paint(draw,line,now,metrics,place,column.Scale);
+            NotifyLine(line);
+        }
+        if(column.Art is {} rect && picture is {} image){
+            float k=column.Scale;
+            if(column.Text==null && column.Tip is {} tip){
+                float center=Math.Clamp(tip.X,rect.Start.X+16*k,rect.End.X-16*k);
+                draw.AddTriangleFilled(new(center-9*k,rect.End.Y-k),new(center+9*k,rect.End.Y-k),
+                    tip,ArtInk(0xffffdf89,image.Alpha));
+                occupied.Add(new(Vector2.Min(rect.Start,tip),Vector2.Max(rect.End,tip)));
+            }else occupied.Add(rect);
+            ArtTile(draw,image,rect,k);
         }
     }
 
@@ -150,9 +217,7 @@ public sealed partial class Plugin
 
     void ActorSymbol(ImDrawListPtr draw, ArtPost post, Vector2 tip, float scale)
     {
-        var art = post.Card.Item.Art!;
-        float aspect = (float)art.Width/art.Height;
-        var size = new Vector2(Math.Clamp(105*aspect+16,128,202),Math.Min(105,186/aspect)+33)*scale;
+        var size = TileSize(post.Card.Item.Art!)*scale;
         float gap = 16*scale;
         if (size.X > artView.Size.X || size.Y > artView.Size.Y) return;
         float x = Math.Clamp(tip.X-size.X/2,artView.Start.X,artView.End.X-size.X);
