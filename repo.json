@@ -20,7 +20,7 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797633395,
-    "Changelog": "Overhead speech for you and nearby players, /toge and /moya styles, longer text wrapping and five adjustable pop-up sounds. Matching FFXIV player bubbles yield while your overlay is visible on supported builds. No changes to saved game settings."
+    "LastUpdate": 1797633778,
+    "Changelog": "Player speech appears overhead. Full burst and cloud shapes for /toge and /moya also apply to cut-in captions. Added text wrapping, five pop-up sounds with volume control and temporary replacement of matching FFXIV player bubbles on supported builds."
   }
 ]

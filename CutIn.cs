@@ -35,30 +35,32 @@ public static class CutIn {
         // itself is always left-aligned, including on the right-hand stack.
         var font=ImGui.GetFont();
         float unit=Math.Max(1,ImGui.GetFontSize());
-        float inset=BalloonText.Parse(m.Text).Style==BubbleStyle.Normal?0:13;
+        bool styled=BalloonText.Parse(m.Text).Style!=BubbleStyle.Normal;
         float min=Math.Max(CutInLayout.MinimumSpeech,ImGui.CalcTextSize(name).X*16/unit+30);
-        var flow=BalloonPainter.Fit(m,m.Text,min,frame.CaptionLimit-inset, h-44-2*inset,22);
+        var flow=BalloonPainter.Fit(m,m.Text,min,frame.CaptionLimit,styled?h-51:h-44,styled?28:22,frame.Right?1:-1);
         if(flow.Text.Length==0)return(start,end);
+        if(styled){
+            float x=frame.CaptionX(flow.Size.X),y=(h-flow.Size.Y)*.5f;
+            var at=P(x,y);
+            BalloonPainter.Styled(d,flow,at,k,name,P(frame.Right?-2:w+2,h*.55f),C(0xa52d2b),
+                C(0xfff8f0,.985f),C(0x270e16,.34f),C(0xffffff),C(0x110f16));
+            return(Vector2.Min(start,at),Vector2.Max(end,at+flow.Size*k));
+        }
         float wide=flow.Width,height=32+flow.Height,bx=frame.CaptionX(wide),by=(h-height)*.5f;
         float right=bx+wide,bottom=by+height,mid=h*.5f+5;
         uint line=C(0x8e2123);
-        BalloonPainter.Border(d,flow.Style,P(bx,by),P(right,bottom),k,C(0x0b101b,.75f),line,C(0xf4f4ed));
         d.AddRectFilled(P(bx-3,by-2),P(right+3,bottom+3),C(0x0b101b,.75f),7*k);
         d.AddRectFilled(P(bx-1,by-1),P(right+1,bottom+1),C(0xf4f4ed,.97f),6*k);
         d.AddRect(P(bx,by),P(right,bottom),line,5*k,ImDrawFlags.None,2.5f*k);
         d.PathLineTo(P(bx+3,by+3));d.PathLineTo(P(right-11,by+3));d.PathLineTo(P(right-3,by+12));
         d.PathLineTo(P(right-3,by+21));d.PathLineTo(P(bx+3,by+21));d.PathFillConvex(C(0xa12c2c));
         float edge=frame.Right?right:bx,sign=frame.Right?1:-1;
-        if(flow.Style==BubbleStyle.Thought)
-            BalloonPainter.ThoughtTrail(d,P(edge,mid),P(edge+sign*20,mid+10),k,line,C(0xf4f4ed));
-        else{
         d.AddTriangleFilled(P(edge-sign,mid-6),P(edge-sign,mid+10),P(edge+sign*20,mid+10),line);
         d.AddTriangleFilled(P(edge-2*sign,mid-4),P(edge-2*sign,mid+8),P(edge+sign*14,mid+8),C(0xf4f4ed));
-        }
         d.PushClipRect(P(bx+3,by+1),P(right-2,bottom-2),true);
         d.AddText(font,k*Math.Min(16,(wide-22)*unit/Math.Max(1,ImGui.CalcTextSize(name).X)),P(bx+9,by+3),C(0xffffff),name,0);
         d.AddText(font,k*flow.Font,P(bx+11,by+25),C(0x12121a),flow.Text,0);
         d.PopClipRect();
-        return(Vector2.Min(start,P(bx-3-inset,by-3-inset)),Vector2.Max(end,P(right+3+inset,bottom+3+inset)));
+        return(Vector2.Min(start,P(bx-3,by-3)),Vector2.Max(end,P(right+3,bottom+3)));
     }
 }

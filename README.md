@@ -32,15 +32,15 @@ Say, Yell, Shout and PSO2 Chat text are enabled by default. Under **Sharing & di
 | Command | Result |
 | --- | --- |
 | `/pso2chat bubble On my way!` | Local preview of a regular bubble |
-| `/toge Let's go!` | Local preview with a spiked border |
-| `/moya Maybe tomorrow...` | Local preview with a cloud border and thought trail |
+| `/toge Let's go!` | Local preview in a full burst bubble |
+| `/moya Maybe tomorrow...` | Local preview in a thought cloud with two trailing ovals |
 | `/pso2chat share toge Let's go!` | Send an emphatic message to eligible Snowcloak pairs |
 | `/pso2chat relay moya Hmm...` | Send a thought to the chosen synced recipients on your configured relay |
 | `/pso2chat preview ci2 1 /toge Great!` | Try a captioned cut-in privately |
 
-If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. A style prefix at the start of a regular received chat line also sets the border on clients running this build. For example, if you send `/say /toge Let's go!` to nearby players, the prefix is still visible in the normal chat log. The plugin never sends an FFXIV line automatically.
+If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. A style prefix at the start of a regular received chat line also sets the bubble style on clients running this build. For example, if you send `/say /toge Let's go!` to nearby players, the prefix is still visible in the normal chat log. The plugin never sends an FFXIV line automatically.
 
-Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
+The full burst and cloud shapes follow both overhead speech and cut-in captions. Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
 
 In **Sharing & display**, adjust the pop-up volume or disable sounds. Five original tones cover regular speech, emphasis, thoughts, Symbol Art and cut-ins. Rapid arrivals share a short cooldown.
 

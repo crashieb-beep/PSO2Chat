@@ -3,6 +3,7 @@ using System.Numerics;
 internal static class NativeChecks {
     static void Check(bool pass,string reason){if(!pass)throw new InvalidOperationException(reason);}
     public static void Run(){
+        BalloonChecks.Run();
         var matches=new NativeMatches();
         HashSet<string> muted=[];
         var feed=new SpeechFeed();

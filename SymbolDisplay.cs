@@ -154,13 +154,11 @@ public sealed partial class Plugin
         if(line==null && picture==null)return;
         var metrics=line==null ? default : SpeechDisplay.Measure(line,artView,scale);
         Vector2 artSize=picture is {} tile ? TileSize(tile.Card.Item.Art!) : Vector2.Zero;
-        float inset=metrics.Flow.Style==BubbleStyle.Normal?0:13*scale;
-        var adjusted=new ArtRect(artView.Start+new Vector2(inset),artView.End-new Vector2(inset));
-        var column=OwnColumn.Place(adjusted,ProjectLocalHead(me),metrics.Size,artSize,scale,
+        var column=OwnColumn.Place(artView,ProjectLocalHead(me),metrics.Size,artSize,scale,
             picture.HasValue ? prefs.SymbolGap : 5);
         if(column.Text is {} box && line!=null){
             var place=new SpeechPlacement(box,column.Tip,false);
-            occupied.Add(new(place.Bounds.Start-new Vector2(inset),place.Bounds.End+new Vector2(inset)));
+            occupied.Add(place.Bounds);
             SpeechDisplay.Paint(draw,line,now,metrics,place,column.Scale);
             NotifyLine(line);
         }
