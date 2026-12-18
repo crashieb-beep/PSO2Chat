@@ -2,7 +2,7 @@
   "Author": "crashieb-beep",
   "Name": "PSO2 Chat",
   "InternalName": "PSO2Chat",
-  "AssemblyVersion": "0.4.3.0",
+  "AssemblyVersion": "0.4.4.0",
   "Punchline": "Chat with symbol art and expressive animated cut-ins.",
   "Description": "Open /pso2chat for Symbol Art, speech bubbles and optional live character cut-ins. Try /toge Hello or /moya Hmm locally. Adjust sounds and native player bubble replacement in Sharing & display. Private channels and sharing are opt-in. Experimental live portraits can affect game stability.",
   "ApplicableVersion": "any",
@@ -13,5 +13,6 @@
     "Social",
     "Symbol Art"
   ],
-  "Changelog": "Speech pointers for you and nearby players now stay just above the head, including when a bubble shifts sideways or appears with Symbol Art. Cut-in cameras and facial animation are unchanged."
+  "Changelog": "PSO2 Chat now has a blue ARKS Star icon in the Dalamud plugin list. Chat behavior and settings are unchanged.",
+  "IconUrl": "https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/v0.4.4/images/icon.png"
 }

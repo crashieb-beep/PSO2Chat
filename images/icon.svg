@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">PSO2 Chat · ARKS Star</title>
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="0.24" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".42" stop-color="#dcffff"/>
+      <stop offset=".74" stop-color="#50f6ff"/>
+      <stop offset="1" stop-color="#3bc4ff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#4ffaff"/>
+      <stop offset=".34" stop-color="#04bfff"/>
+      <stop offset=".7" stop-color="#076aed"/>
+      <stop offset="1" stop-color="#13258c"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#1062a8"/>
+      <stop offset=".52" stop-color="#073a79"/>
+      <stop offset=".53" stop-color="#092758"/>
+      <stop offset="1" stop-color="#061737"/>
+    </linearGradient>
+    <linearGradient id="field" x1="0" y1="0" x2="0.7" y2="0.72">
+      <stop stop-color="#0a2051"/>
+      <stop offset=".7" stop-color="#074eae"/>
+      <stop offset="1" stop-color="#00aaff"/>
+    </linearGradient>
+    <path id="star" d="M256 13 294 111H381L499 201 357 305 402 483 256 380 110 483 155 305 13 201 131 111H218Z"/>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <use href="#star" fill="#04152f" stroke="#04152f" stroke-width="19"/>
+    <use href="#star" fill="#061838" stroke="url(#edge)" stroke-width="8"/>
+  </g>
+  <path fill="url(#glass)" d="M256 42 278 101H234Z"/>
+  <path fill="#eaffff" d="M256 42V101H234Z"/>
+  <path fill="url(#band)" d="M135 121H377L469 193H43Z"/>
+  <!-- Hand-lettered name, with angular terminals for the narrow crossbar. -->
+  <g fill="#fff">
+    <path d="M78 187 147 132H172V187H151V176H124L110 187ZM141 162H151V154Z" fill-rule="evenodd"/>
+    <path d="M185 187V132H234L250 145V158L234 169 254 187H226L204 166V187ZM204 147V157H225L232 152 225 147Z" fill-rule="evenodd"/>
+    <path d="M259 132H279V151L297 132H324L294 158 328 187H299L279 167V187H259Z"/>
+    <path d="M336 132H368L388 147H354L363 154H396L436 187H345L326 172H388L379 165H348L322 145Z"/>
+  </g>
+  <path fill="url(#edge)" d="M36 206H476L128 460 168 300Z"/>
+  <path fill="url(#field)" d="M75 219H432L149 429 182 294Z"/>
+  <path fill="url(#glass)" d="M75 219H203L144 269ZM149 429 213 350 432 219Z"/>
+  <path fill="#b7fcff" d="M109 244 144 219H167L121 253Z"/>
+  <path fill="url(#edge)" d="M268 370 346 313 384 458Z"/>
+  <path fill="url(#glass)" d="M289 370 338 335 364 423Z"/>
+  <path fill="#0b60c7" d="M289 370 338 335 328 375Z"/>
+  <!-- A clipped speech balloon sits in the diagonal, clear of the star points. -->
+  <path fill="#061b42" d="M177 266 241 219H300L316 245V267L203 350 210 314Z"/>
+  <path fill="white" d="M186 267 243 226H296L309 247V263L212 334 218 312Z"/>
+  <g fill="#06265a">
+    <circle cx="223" cy="283" r="10"/>
+    <circle cx="249" cy="264" r="10"/>
+    <circle cx="275" cy="245" r="10"/>
+  </g>
+</svg>
