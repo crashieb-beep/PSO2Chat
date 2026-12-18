@@ -31,7 +31,11 @@ public sealed partial class Plugin {
         Vector2 position=new(close->ScreenX,close->ScreenY);
         Vector2 size=new(close->Width*close->Transform.M11,close->Height*close->Transform.M22);
         byte opacity=Math.Min(logWindow->Alpha,Math.Min(controls->Color.A,close->Color.A));
-        if(ChatButton.Draw(position,size,open,opacity))open=!open;
+        if(opacity<16)return;
+        var star=textures.GetFromManifestResource(typeof(Plugin).Assembly,"SignalChat.ChatButton.png");
+        // The shared texture handle is only valid for this draw frame.
+        var icon=star.TryGetWrap(out var wrap,out _)?wrap.Handle:default;
+        if(ChatButton.Draw(position,size,open,opacity,icon))open=!open;
     }
     void Draw(){
         PictureTick();DrawChatButton();Overlay();

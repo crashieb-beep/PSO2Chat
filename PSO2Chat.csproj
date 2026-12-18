@@ -3,7 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>PSO2Chat</AssemblyName>
     <RootNamespace>SignalChat</RootNamespace>
-    <Version>0.4.4</Version>
+    <Version>0.4.5</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>none</DebugType>
@@ -17,6 +17,7 @@
     <PackageDownload Include="PhotoSauce.NativeCodecs.Libwebp" Version="[1.6.0-preview1]" Condition="'$(WebPDir)'==''" />
     <None Include="$(NuGetPackageRoot)/photosauce.nativecodecs.libwebp/1.6.0-preview1\runtimes\win-x64\native\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'==''" />
     <None Include="$(WebPDir)\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'!=''" />
+    <EmbeddedResource Include="images/button.png" LogicalName="SignalChat.ChatButton.png"/>
     <None Update="images/icon.png" CopyToOutputDirectory="PreserveNewest"/>
     <None Update="PSO2Chat.json" CopyToOutputDirectory="PreserveNewest"/>
     <Reference Include="Dalamud"><HintPath>$(DalamudHome)\Dalamud.dll</HintPath><Private>false</Private></Reference>

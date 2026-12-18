@@ -10,7 +10,7 @@ internal static class ChatButton
         ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNav |
         ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollWithMouse;
 
-    public static bool Draw(Vector2 close, Vector2 extent, bool open, byte alpha)
+    public static bool Draw(Vector2 close, Vector2 extent, bool open, byte alpha, ImTextureID star)
     {
         var view=ImGui.GetMainViewport();
         if (alpha<16 || !ChatButtonLayout.TryPlace(view.Pos,view.Size,close,extent,out var pos,out var size))
@@ -28,7 +28,7 @@ internal static class ChatButton
             if (!visible) return false;
             bool pressed=ImGui.InvisibleButton("##TogglePSO2Chat",size);
             bool hover=ImGui.IsItemHovered();
-            Paint(ImGui.GetWindowDrawList(),ImGui.GetItemRectMin(),size.X,open,hover,ImGui.IsItemActive(),alpha);
+            Paint(ImGui.GetWindowDrawList(),ImGui.GetItemRectMin(),size.X,open,hover,ImGui.IsItemActive(),alpha,star);
             if (hover)
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -39,7 +39,7 @@ internal static class ChatButton
         finally { ImGui.End(); ImGui.PopStyleVar(4); }
     }
 
-    static void Paint(ImDrawListPtr d,Vector2 origin,float width,bool open,bool hover,bool held,byte alpha)
+    static void Paint(ImDrawListPtr d,Vector2 origin,float width,bool open,bool hover,bool held,byte alpha,ImTextureID star)
     {
         float s=width/20f;
         Vector2 P(float x,float y)=>origin+new Vector2(x,y)*s;
@@ -55,11 +55,38 @@ internal static class ChatButton
             d.AddCircleFilled(P(10,10.35f),8.65f*s,Ink(open?0x267698u:hover?0x656b70u:0x56595bu),32);
             d.PopClipRect();
         }
-        // A speech balloon drawn at native scale avoids a dependency on an icon font.
-        float dy=held?1:0;
-        uint glyph=Ink(hover?0xfff2cau:open?0xf1ffffu:0xa1ecffu);
-        d.AddTriangleFilled(P(7,11+dy),P(6.2f,15.6f+dy),P(11,12+dy),glyph);
-        d.AddRectFilled(P(4.5f,5.5f+dy),P(15.5f,13.1f+dy),glyph,2.8f*s);
-        for (int i=-1;i<=1;i++) d.AddCircleFilled(P(10+3*i,9.3f+dy),.95f*s,Ink(0x183141),10);
+        // Keep the star pixel-aligned, including its pressed inset. Only the rim
+        // changes color on hover/open, so the artwork keeps its original palette.
+        float inset=held?MathF.Max(1,MathF.Round(s)):0;
+        var topLeft=origin+new Vector2(inset);
+        float side=width-2*inset;
+        if (star.Handle!=0)
+        {
+            var (uv0,uv1)=StarUv(side);
+            d.AddImage(star,topLeft,topLeft+new Vector2(side),uv0,uv1,Ink(0xffffff));
+            return;
+        }
+
+        // A simple star keeps the button recognizable during asynchronous loading.
+        var last=center-new Vector2(0,.44f*side);
+        for (int i=1;i<=10;i++)
+        {
+            float a=i*MathF.PI/5;
+            var next=center+new Vector2(MathF.Sin(a),-MathF.Cos(a))*((i%2==0 ? .44f : .21f)*side);
+            d.AddTriangleFilled(center,last,next,Ink(0x95efff));
+            last=next;
+        }
+    }
+
+    // Select the nearest prefiltered size to avoid sampling the full 512px
+    // emblem directly into a 20px control. See images/render-button.cjs.
+    internal static (Vector2,Vector2) StarUv(float side)
+    {
+        ReadOnlySpan<int> sizes=[10,12,14,16,18,20,22,24,26,28,30,32,35,36,40,44,48,50,56,60,70,80,100];
+        int x=1,i=0;
+        while (i+1<sizes.Length && side*2>=sizes[i]+sizes[i+1])
+            x+=sizes[i++]+2;
+        int n=sizes[i];
+        return (new(x/1024f,1/102f),new((x+n)/1024f,(1+n)/102f));
     }
 }
