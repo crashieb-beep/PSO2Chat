@@ -1,0 +1,110 @@
+namespace SignalChat;
+
+public sealed partial class Plugin {
+    // IChatGui prints locally. Only an explicit "share" post can reach Send here.
+    void CommandNote(string text)=>chat.Print(text,"PSO2 Chat");
+
+    void SymbolCommand(string command,string args)=>HandleChatCommand($"{command} {args}");
+
+    string PictureShortcut(int slot){
+        string alias=$"/sa{slot}";
+        return aliases.Contains(alias)?alias:$"/pso2chat sa {slot}";
+    }
+
+    void ListPictures(ChatInput input,string args){
+        const int perPage=8;
+        var (word,tail)=ChatInput.Split(args);
+        var album=word switch {
+            "favorites" or "f"=>ChatInput.Album.Favorites,
+            "recent" or "r"=>ChatInput.Album.Recent,
+            _=>ChatInput.Album.Saved
+        };
+        string prefix=album==ChatInput.Album.Favorites?"f":album==ChatInput.Album.Recent?"r":"";
+        string pageArg=album==ChatInput.Album.Saved && word!="saved"?args:tail;
+        var entries=input.Pictures(album).ToArray();
+        int pages=Math.Max(1,(entries.Length+perPage-1)/perPage),number=1;
+        if(pageArg!="" && (!ChatInput.Number(pageArg,out number) || number>pages)){
+            CommandNote($"Use /pso2chat list [saved|favorites|recent] [page]. {album} has {pages} page(s).");
+            return;
+        }
+        if(entries.Length==0){
+            CommandNote($"{album} is empty. Use /pso2chat import to add a picture.");
+            return;
+        }
+        int start=(number-1)*perPage;
+        string example=album==ChatInput.Album.Saved?PictureShortcut(start+1):$"/pso2chat sa {prefix}{start+1}";
+        CommandNote($"{album} {number}/{pages}  •  Preview with {example}");
+        for(int i=start;i<Math.Min(entries.Length,start+perPage);i++){
+            var item=entries[i];
+            string selector=album==ChatInput.Album.Saved?PictureShortcut(i+1):$"{prefix}{i+1}";
+            CommandNote($"{selector}   {SafeName(item.Name)}   {item.Key}");
+        }
+    }
+
+    bool HandleChatCommand(string args){
+        var (verb,rest)=ChatInput.SplitCommand(args);
+        if(verb is "" or "clear" or "settings" || verb=="preview" && rest=="" ||
+           verb.StartsWith("ci",StringComparison.Ordinal))return false;
+        var input=new ChatInput(shelf,recent,favorites);
+        switch(verb){
+            case "test" when rest=="":
+                RunPortraitCheck();break;
+            case "status" when rest=="":
+                CommandNote($"{BuildName} • Tools {LivePortraits.ToolVersion} • Live {prefs.Live} • Pop-ups {prefs.Overlays} • {live.Status}");break;
+            case "relay":
+                var relayPost=input.Post(rest,out var delivery,out var errorText);
+                if(relayPost==null || delivery!=ChatInput.Delivery.Local ||
+                    ChatInput.SplitCommand(rest).Word=="preview"){
+                    CommandNote(errorText==""?"Use /pso2chat relay sa1 or /pso2chat relay ci2 1.":errorText);break;
+                }
+                SendRelay(relayPost);
+                if(waitingForRelay==null)CommandNote(notice);
+                break;
+            case "bubble":
+                SpeechPreview(rest);CommandNote(notice);break;
+            case "help" or "?":
+                CommandNote("/pso2chat test runs a private cut-in. /pso2chat status shows your build and preview status.");
+                CommandNote("/pso2chat relay sa1 or /pso2chat relay ci2 1 sends through your connected self-hosted relay.");
+                CommandNote("/pso2chat bubble Hello • test a private side-to-shoulder speech bubble.");
+                CommandNote("/ci1 to /ci9 + angle 1–5 + optional text. Use /pso2chat preview ci8 2 for a local test.");
+                CommandNote("/pso2chat list [saved|favorites|recent] [page]  •  /pso2chat import  •  /pso2chat library");
+                CommandNote("Local Symbol Art • /sa1  •  /sa1 Hello  •  /sa1 ci8 2 Hello for both  •  /pso2chat sa f1 for a favorite or sa r1 for a recent picture");
+                CommandNote("/pso2chat save r1  •  favorite 1  •  unfavorite 1  •  Picture numbers can change. Use the full picture key for macros.");
+                CommandNote("/pso2chat cue sa 1 prints a local cue. /pso2chat share sa 1 sends to all eligible Snowcloak pairs when enabled.");
+                break;
+            case "library" or "import" when rest=="":
+                tab=verb=="library"?1:2;confirm=null;Open();break;
+            case "list":
+                ListPictures(input,rest);break;
+            case "favorite" or "unfavorite" or "save":
+                if(protect){CommandNote("Library changes are paused to protect your file.");break;}
+                if(input.Find(rest) is not {} art){CommandNote("Choose a picture from /pso2chat list.");break;}
+                if(verb=="unfavorite"){
+                    if(favorites.Remove(art.Key)){Changed();CommandNote("Removed from favorites.");}
+                    else CommandNote("This picture is already off the favorites list.");
+                }else{
+                    Store(art,verb=="favorite");
+                    CommandNote(notice);
+                }
+                break;
+            case "sa" or "art" or "preview" or "share" or "cue":
+                var post=input.Post(args,out var mode,out string error);
+                if(post==null){CommandNote(error);break;}
+                if(mode==ChatInput.Delivery.Cue){
+                    CommandNote(Protocol.Cue(post));
+                }else if(mode==ChatInput.Delivery.Share){
+                    Send(post);
+                    CommandNote(notice);
+                }else if(verb=="preview" && post.Mood>=0){
+                    RunPortraitCheck(post);
+                }else if(!prefs.Overlays){
+                    CommandNote("Enable pop-ups in /pso2chat settings to see the preview.");
+                }else if(!Ready(post))CommandNote(notice);
+                else Add(new(Speaker,"Local preview",post,true));
+                break;
+            default:
+                CommandNote("Unknown option. Use /pso2chat help.");break;
+        }
+        return true;
+    }
+}

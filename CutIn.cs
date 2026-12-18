@@ -2,56 +2,58 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 namespace SignalChat;
 
-// Fixed slots preserve a speaker's position when another message expires.
 public static class CutIn {
     public static readonly string[] Moods=Protocol.Poses;
-    public static void Draw(ImDrawListPtr d,Vector2 origin,float k,string name,Message m,float t,float life,
-        ImTextureID face,float aspect,bool right) {
-        if(t<0||t>=life||k<=0)return;
+    // Return the actual painted area so Symbol Art can avoid portraits and speech.
+    internal static (Vector2 Start,Vector2 End) Draw(ImDrawListPtr d,CutInLayout frame,string name,Message m,float t,float life,
+        ImTextureID face,float aspect,bool small=false) {
+        float k=frame.Scale;
+        if(t<0||t>=life||k<=0 || m.Mood<0 || face.Handle==0 || !float.IsFinite(aspect) || aspect<=0)return default;
         float a=Math.Clamp(Math.Min(t/.12f,(life-t)/.25f),0,1);
-        float entry=1-MathF.Pow(1-Math.Clamp(t/.23f,0,1),3);
-        origin.X+=(right?1:-1)*k*60*(1-entry);
-        Vector2 P(float x,float y)=>origin+new Vector2(x,y)*k;
+        Vector2 P(float x,float y)=>frame.At(x,y);
         uint C(uint rgb,float opacity=1)=>((uint)(a*255*opacity)<<24)|((rgb&255)<<16)|(rgb&65280)|(rgb>>16);
-        void Line(float x,float y,float u,float v,uint col,float w=1,float op=1)=>d.AddLine(P(x,y),P(u,v),C(col,op),Math.Max(.8f,w*k));
-        void Edge(float x,float y,float w,float h,float slope,uint color,float stroke){
-            Vector2[] p=[P(x+4,y),P(x+w-4,y+slope),P(x+w,y+slope+5),P(x+w,y+h-5),P(x+w-5,y+h),P(x+4,y+h),P(x,y+h-4),P(x,y+5)];
-            for(int i=0;i<p.Length;i++)d.AddLine(p[i],p[(i+1)%p.Length],C(color),stroke*k);
+        const float w=CutInLayout.W,h=CutInLayout.H;
+        float tl=frame.TopLeft,tr=frame.TopRight,bl=frame.BottomLeft,br=frame.BottomRight;
+        var crop=PortraitMath.Frame(aspect,small);
+
+        // Each image corner samples its own local screen coordinate. The slope
+        // clips the image without flipping, scaling or shearing the face.
+        d.AddImageQuad(face,P(0,tl),P(w,tr),P(w,br),P(0,bl),
+            crop.UV(0,tl),crop.UV(w,tr),crop.UV(w,br),crop.UV(0,bl),C(0xffffff));
+        Span<Vector2> rim=stackalloc Vector2[]{
+            P(4,frame.Top(4)),P(w-4,frame.Top(w-4)),P(w,tr+4),P(w,br-4),
+            P(w-4,frame.Bottom(w-4)),P(4,frame.Bottom(4)),P(0,bl-4),P(0,tl+4)};
+        for(int pass=0;pass<2;pass++){
+            uint ink=pass==0?C(0x080c1f):C(0xd8dfed);
+            for(int i=0;i<rim.Length;i++)d.AddLine(rim[i],rim[(i+1)%rim.Length],ink,(pass==0?CutInLayout.Stroke:2.1f)*k);
         }
-        if(m.Mood<0 || face.Handle==0 || !float.IsFinite(aspect) || aspect<=0)return;
-        bool words=m.Text.Length>0;
-        const float w=336,h=177,x=39,slope=29;
-        float y=words?67:33;
-        // Crop the isolated portrait and backdrop together. The diagonal rim is
-        // a clip boundary, never a shear applied to the speaker's face.
-        float ux=Math.Min(1/w,1/(h*aspect)),uy=ux*aspect;
-        Vector2 UV(float dx,float dy)=>new(.5f+(dx-w*.5f)*ux,.5f+(dy-h*.5f)*uy);
-        d.AddImageQuad(face,P(x,y),P(x+w,y+slope),P(x+w,y+h),P(x,y+h),
-            UV(0,0),UV(w,slope),UV(w,h),UV(0,h),C(0xffffff));
-        Edge(x,y,w,h,slope,0x080c1f,5);
-        Edge(x,y,w,h,slope,0xd8dfed,2.1f);
-        Line(x+3,y+3,x+w-4,y+slope+3,0xffffff,1,.6f);
-        if(!words)return;
+        d.AddLine(P(4,frame.Top(4)+3),P(w-4,frame.Top(w-4)+3),C(0xffffff,.6f),Math.Max(.8f,k));
+        Vector2 start=P(-3,-3),end=P(w+3,h+3);
+        if(m.Text.Length==0)return(start,end);
+
+        // Speech stays in this row and points toward its portrait. The text
+        // itself is always left-aligned, including on the right-hand stack.
         var font=ImGui.GetFont();
         float unit=Math.Max(1,ImGui.GetFontSize()),size=18;
-        float wide=Math.Clamp(MathF.Max(ImGui.CalcTextSize(name).X*16/unit,ImGui.CalcTextSize(m.Text).X*size/unit)+30,155,310);
+        float wide=Math.Clamp(MathF.Max(ImGui.CalcTextSize(name).X*16/unit,ImGui.CalcTextSize(m.Text).X*size/unit)+30,
+            CutInLayout.MinimumSpeech,frame.CaptionLimit);
         float Measure()=>ImGui.CalcTextSize(m.Text,false,(wide-22)*unit/size).Y*size/unit;
-        while(size>12&&Measure()>57)size-=.5f;
-        float height=32+Math.Min(60,Measure()),bx=418-wide,by=Math.Max(0,71-height);
-        float end=by+height;
+        while(size>12 && Measure()>105)size-=.5f;
+        float height=32+Math.Min(108,Measure()),bx=frame.CaptionX(wide),by=(h-height)*.5f;
+        float right=bx+wide,bottom=by+height,mid=h*.5f+5;
         uint line=C(0x8e2123);
-        d.AddRectFilled(P(bx-3,by-2),P(421,end+3),C(0x0b101b,.75f),7*k);
-        d.AddRectFilled(P(bx-1,by-1),P(419,end+1),C(0xf4f4ed,.97f),6*k);
-        d.AddRect(P(bx,by),P(418,end),line,5*k,ImDrawFlags.None,2.5f*k);
-        d.PathLineTo(P(bx+3,by+3));d.PathLineTo(P(407,by+3));d.PathLineTo(P(415,by+12));
-        d.PathLineTo(P(415,by+21));d.PathLineTo(P(bx+3,by+21));d.PathFillConvex(C(0xa12c2c));
-        float tip=bx+23;
-        d.AddTriangleFilled(P(tip-4,end-2),P(tip+23,end-2),P(tip-15,end+27),line);
-        d.AddTriangleFilled(P(tip-1,end-3),P(tip+20,end-3),P(tip-10,end+19),C(0xf4f4ed));
-
-        d.PushClipRect(P(bx+3,by+1),P(416,end-2),true);
+        d.AddRectFilled(P(bx-3,by-2),P(right+3,bottom+3),C(0x0b101b,.75f),7*k);
+        d.AddRectFilled(P(bx-1,by-1),P(right+1,bottom+1),C(0xf4f4ed,.97f),6*k);
+        d.AddRect(P(bx,by),P(right,bottom),line,5*k,ImDrawFlags.None,2.5f*k);
+        d.PathLineTo(P(bx+3,by+3));d.PathLineTo(P(right-11,by+3));d.PathLineTo(P(right-3,by+12));
+        d.PathLineTo(P(right-3,by+21));d.PathLineTo(P(bx+3,by+21));d.PathFillConvex(C(0xa12c2c));
+        float edge=frame.Right?right:bx,sign=frame.Right?1:-1;
+        d.AddTriangleFilled(P(edge-sign,mid-6),P(edge-sign,mid+10),P(edge+sign*20,mid+10),line);
+        d.AddTriangleFilled(P(edge-2*sign,mid-4),P(edge-2*sign,mid+8),P(edge+sign*14,mid+8),C(0xf4f4ed));
+        d.PushClipRect(P(bx+3,by+1),P(right-2,bottom-2),true);
         d.AddText(font,k*Math.Min(16,(wide-22)*unit/Math.Max(1,ImGui.CalcTextSize(name).X)),P(bx+9,by+3),C(0xffffff),name,0);
         d.AddText(font,k*size,P(bx+11,by+25),C(0x12121a),m.Text,(wide-22)*k);
         d.PopClipRect();
+        return(Vector2.Min(start,P(bx-3,by-3)),Vector2.Max(end,P(right+3,bottom+3)));
     }
 }

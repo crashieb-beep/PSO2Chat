@@ -1,0 +1,10 @@
+*.json
+*.pending
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.txt
+.env*

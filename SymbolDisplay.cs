@@ -7,17 +7,11 @@ namespace SignalChat;
 public sealed partial class Plugin
 {
     // All coordinates are ImGui desktop coordinates. Never hold an actor or addon across frames.
-    readonly record struct ArtRect(Vector2 Start, Vector2 End)
-    {
-        public Vector2 Size => End - Start;
-        public bool Touches(ArtRect b, float pad = 5) =>
-            Start.X < b.End.X + pad && End.X > b.Start.X - pad &&
-            Start.Y < b.End.Y + pad && End.Y > b.Start.Y - pad;
-    }
     readonly record struct ArtPost(Card Card, ImTextureID Texture, float Alpha, long Start);
     static readonly string[] ChatPanels = ["ChatLogPanel_0", "ChatLogPanel_1", "ChatLogPanel_2", "ChatLogPanel_3", "ChatLog"];
     readonly List<ArtRect> occupied = new(22);
     readonly List<ArtPost> artPosts = new(8);
+    readonly List<ArtPost> dockPosts = new(8);
     ArtRect artView;
 
     void SymbolOptions()
@@ -26,27 +20,40 @@ public sealed partial class Plugin
         if (ImGui.Checkbox("Symbol Art above the speaker", ref bubbles)) { prefs.SymbolBubbles = bubbles; Changed(); }
         if (bubbles)
         {
-            float height = prefs.SymbolHeight;
-            if (ImGui.SliderFloat("Height above the floor", ref height, .3f, 5f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
-            { prefs.SymbolHeight = height; Changed(); }
+            float gap = prefs.SymbolGap;
+            if (ImGui.SliderFloat("Gap above head", ref gap, 0f, 40f, "%.0f px", ImGuiSliderFlags.AlwaysClamp))
+            { prefs.SymbolGap = gap; Changed(); }
         }
         if (ImGui.Checkbox("Show Symbol Art alongside the game chat log", ref dock)) { prefs.SymbolDock = dock; Changed(); }
-        ImGui.TextWrapped("Pictures stay in the PSO2 Chat session after the pop-ups fade. The preview beside the game log leaves chat lines untouched.");
+        if (inlineHandler != null)
+        {
+            bool inline = prefs.InlineArt;
+            if (ImGui.Checkbox("Show Symbol Art inside FFXIV chat (experimental)", ref inline))
+            {
+                prefs.InlineArt = inline;
+                if (!inline) ClearInlineArt();
+                Changed();
+            }
+            if (inline) ImGui.TextWrapped("New pictures reserve four lines beneath a local [Symbol Art] link. Click it for a larger view. Leave the side preview on as a fallback.");
+        }
+        else ImGui.TextDisabled("Inline images unavailable for this build. The side preview is available.");
+        ImGui.TextWrapped("Pictures remain in PSO2 Chat history after the pop-ups fade.");
     }
 
     void BeginSymbols()
     {
         artPosts.Clear();
+        dockPosts.Clear();
         occupied.Clear();
     }
-    void ShowSymbol(Card card, int index, float t, float life)
+    void ShowSymbol(Card card, long start, float t, float life)
     {
         if ((!prefs.SymbolBubbles && !prefs.SymbolDock) || t < 0 || t >= life || card.Item.Art is not {} art ||
             (!card.Own && muted.Contains(card.Speaker))) return;
         var handle = Texture(art);
         if (handle.Handle == 0) return;
         float opacity = Math.Clamp(Math.Min(t / .12f, (life-t) / .25f), 0, 1);
-        var post = new ArtPost(card, handle, opacity, marquee.Slots[index]?.Start ?? 0);
+        var post = new ArtPost(card, handle, opacity, start);
         // Newest first even when a vacated slot has been reused.
         int i = 0;
         while (i < artPosts.Count && artPosts[i].Start > post.Start) i++;
@@ -55,19 +62,13 @@ public sealed partial class Plugin
 
     void EndSymbols()
     {
-        if (artPosts.Count == 0 || game.GameUiHidden) return;
+        if (game.GameUiHidden) return;
+        DrawInlineArt();
+        if (artPosts.Count == 0 && speech.Lines.Count == 0) return;
         var view = ImGui.GetMainViewport();
         artView = new(view.Pos + new Vector2(6), view.Pos + view.Size - new Vector2(6));
         if (artView.Size.X < 220 || artView.Size.Y < 160) return;
         float scale = Math.Clamp(view.Size.Y / 1080f * prefs.Scale, .72f, 1.4f);
-        for (int i=0; i<prefs.Slots; i++)
-        {
-            if (marquee.Slots[i] is not {} slot) continue;
-            var m = slot.Value.Item;
-            if (m.Mood < 0) continue;
-            var (pos,k) = Marquee<Card>.Locate(view.Size, i, prefs.Slots, prefs.Scale, prefs.Height);
-            occupied.Add(new(view.Pos+pos, view.Pos+pos+new Vector2(434,250)*k));
-        }
         // Visible tabs may have been split off by the player. Keep all of their text unobstructed.
         ArtRect? main = null;
         foreach (var name in ChatPanels)
@@ -82,8 +83,18 @@ public sealed partial class Plugin
             main ??= rect;
         }
         var draw = ImGui.GetBackgroundDrawList();
-        if (prefs.SymbolDock && main is {} panel) DockSymbols(draw, panel, scale);
-        if (!prefs.SymbolBubbles) return;
+        if (prefs.SymbolDock && main is {} panel)
+        {
+            foreach (var post in artPosts)
+                if (!inlineVisible.Contains(post.Card)) dockPosts.Add(post);
+            if (dockPosts.Count != 0) DockSymbols(draw, panel, scale);
+        }
+        if (prefs.SymbolBubbles) DrawActorSymbols(draw, scale);
+        if (speech.Lines.Count != 0) DrawSpeech(draw, scale);
+    }
+
+    void DrawActorSymbols(ImDrawListPtr draw, float scale)
+    {
         foreach (var post in artPosts)
         {
             var card = post.Card;
@@ -91,12 +102,10 @@ public sealed partial class Plugin
             if (who == null || !who.IsValid() || (card.ObjectId != 0 && who.GameObjectId != card.ObjectId) ||
                 (card.World != 0 && who.HomeWorld.RowId != card.World) ||
                 (!card.Own && (!who.IsTargetable || who.Name.TextValue != card.Speaker))) continue;
-            var floor = who.Position;
-            var offset = Vector3.UnitY*Math.Clamp(prefs.SymbolHeight,.3f,5f);
-            // WorldToScreen already adds the desktop origin, unlike the addon coordinates above.
-            if ((game.WorldToScreen(floor+offset, out var point) || game.WorldToScreen(floor+offset*.64f, out point)) &&
-                float.IsFinite(point.X) && float.IsFinite(point.Y))
-                ActorSymbol(draw, post, point, scale);
+            // All head positions are world points. Apply the small gap only after projection.
+            if (!PlayerAnchors(who, out _, out var crown, out _) ||
+                !game.WorldToScreen(crown, out var screen) || !float.IsFinite(screen.X) || !float.IsFinite(screen.Y)) continue;
+            ActorSymbol(draw, post, SymbolLayout.Tip(screen, prefs.SymbolGap, scale), scale);
         }
     }
 
@@ -112,11 +121,11 @@ public sealed partial class Plugin
     void DockSymbols(ImDrawListPtr draw, ArtRect panel, float scale)
     {
         // A click-through strip follows resizing and moving the log. It adds no native messages.
-        int count = artPosts.Count;
+        int count = dockPosts.Count;
         for (int cols = Math.Min(count, 4); cols > 0; cols--)
         {
             int rows = (count + cols - 1) / cols;
-            float k = Math.Clamp(panel.Size.X / (122*cols), .68f*scale, scale);
+            float k = Math.Clamp(panel.Size.X / (122*cols), .68f*scale, (count<=2 ? 1.45f : 1f)*scale);
             var step = new Vector2(122, 91)*k;
             var size = new Vector2(cols,rows)*step;
             if (size.X > artView.Size.X || size.Y > artView.Size.Y) continue;
@@ -132,7 +141,7 @@ public sealed partial class Plugin
                 for (int i=0;i<count;i++)
                 {
                     var p = origin + new Vector2(i%cols, i/cols)*step;
-                    ArtTile(draw,artPosts[i],new(p,p+step-new Vector2(5*k)),k);
+                    ArtTile(draw,dockPosts[i],new(p,p+step-new Vector2(5*k)),k);
                 }
                 return;
             }

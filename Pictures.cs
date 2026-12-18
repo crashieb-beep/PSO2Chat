@@ -85,7 +85,7 @@ public sealed partial class Plugin {
     bool Store(SymbolArt a,bool pin=true){
         var stored=shelf.FirstOrDefault(x=>x.Key==a.Key);
         if(stored==null){
-            if(protect||shelf.Count>=96){notice="Cannot save. Check library capacity.";return false;}
+            if(protect||shelf.Count>=ChatInput.SavedLimit){notice="Cannot save. Check library capacity.";return false;}
             stored=a;recent.RemoveAll(x=>x.Key==a.Key);shelf.Insert(0,a);
         }
 
@@ -124,6 +124,7 @@ public sealed partial class Plugin {
         }
         foreach(var a in list.Skip(page*8).Take(8)){
             ImGui.PushID(a.Key);ImGui.Separator();Thumb(a,new(190,104));Same();ImGui.BeginGroup();
+            if(viewMode!=2){ImGui.TextColored(Amber,PictureShortcut(shelf.IndexOf(a)+1));Same();}
             Header(a.Name);Same();ImGui.TextDisabled($"{a.Width} × {a.Height}    {a.Bytes.Length:N0} B    {a.Key}");
             if(ActionButton("Use symbol")){Pick(a);tab=0;}
             Same();if(ImGui.Button("Preview"))Add(new(Speaker,"Local preview",new("",-1,a),true));

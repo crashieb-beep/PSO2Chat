@@ -34,7 +34,7 @@ public sealed class SnowBridge : IDisposable
     bool subscribed,registered,enabled,disposed;
     volatile bool accepting;
     long nextCheck, nextSend;
-    int limit=MaxBytes, interval=2000;
+    int limit=MaxBytes, interval=2500;
     public bool Ready { get; private set; }
     public string Status { get; private set; }="Snowcloak sharing is off.";
 
@@ -119,7 +119,8 @@ public sealed class SnowBridge : IDisposable
         if(g.TryGetProperty("maxBytesPerPlugin",out var bytes) && bytes.TryGetInt32(out int max))
             limit=Math.Clamp(max,0,MaxBytes);
         if(g.TryGetProperty("minPushIntervalMs",out var ms) && ms.TryGetInt32(out int min))
-            interval=Math.Max(2000,min);
+            // Match the per-speaker receive throttle. Faster posts can vanish on peers.
+            interval=Math.Max(2500,min);
         if(!subscribed)
         {
             updates=pi.GetIpcSubscriber<string,ushort,string,object>(Prefix+"Plugin."+key+"."+token+".ExtensionDataApplied");
@@ -218,4 +219,3 @@ public sealed class SnowBridge : IDisposable
         Stop();
     }
 }
-

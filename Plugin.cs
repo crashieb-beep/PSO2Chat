@@ -31,7 +31,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly Throttle throttle=new();
     readonly ConcurrentQueue<(string name,uint world,string line)> pending=new();
     readonly List<Card> feed=[];
-    readonly Marquee<Card> marquee=new();
+    readonly Marquee<Card> marquee=new(), symbols=new();
     readonly List<SymbolArt> shelf=[];
     readonly List<SymbolArt> recent=[];
     IEnumerable<SymbolArt> AllImages()=>shelf.Concat(recent);
@@ -47,19 +47,24 @@ public sealed partial class Plugin : IDalamudPlugin {
         public List<string> Favorites {get;set;}=[];
         public bool Snow {get;set;}
         public bool Cues {get;set;}
+        public bool ShowChatButton {get;set;}=true;
         public bool Overlays {get;set;}=true;
         public float Scale {get;set;}=1;
         public float Duration {get;set;}=4.5f;
         public float Height {get;set;}=.19f;
         public int Slots {get;set;}=8;
+        public bool SpeechBubbles {get;set;}=true;
+        public SpeechChannel Speech {get;set;}=SpeechChannel.Default;
         public bool SymbolBubbles {get;set;}=true;
+        public bool InlineArt {get;set;}
         public bool SymbolDock {get;set;}=true;
-        public float SymbolHeight {get;set;}=2.1f;
+        public float SymbolGap {get;set;}=5f;
+        public PortraitLighting Lighting {get;set;}=new();
         public bool Live {get;set;}
         public bool ShareCommands {get;set;}
     }
     bool open,scroll,wasLogged,dirty,protect;
-    int tab,mood=0,angle=1;
+    int tab,mood=0,angle=Protocol.DefaultAngle;
     bool useCut,combine;
     SymbolArt? selected;
     long nextStatus,saveAt;
@@ -74,11 +79,25 @@ public sealed partial class Plugin : IDalamudPlugin {
         file=Path.Combine(folder,"library.json");live=new(textures,client,condition,data,actors,log);
         WebPicture.Initialize(pi.AssemblyLocation.DirectoryName!);
         Load();
+        InitInlineArt();
         snow=new(pi,FromSnow);
-        commands.AddHandler(Cmd,new CommandInfo(OnCommand){HelpMessage="Open PSO2 Chat. Use /pso2chat preview, /pso2chat settings or /pso2chat clear."});
+        if(commands.AddHandler(Cmd,new CommandInfo(OnCommand){HelpMessage="Open PSO2 Chat. Use /pso2chat help for commands or /pso2chat preview ci2 1 to test locally."}))aliases.Add(Cmd);
+        else log.Warning("Another plugin owns /pso2chat. Use the plugin settings button to open PSO2 Chat.");
         for(int i=1;i<=9;i++){
             string alias="/ci"+i;
             if(commands.AddHandler(alias,new CommandInfo(CutCommand){HelpMessage=$"PSO2 Chat • {Protocol.Poses[i-1]}. Optional angle 1-5, then text. Local by default."}))aliases.Add(alias);
+            else log.Warning("Cannot register {Alias}. Try /pso2chat {Command} instead.",alias,alias[1..]);
+        }
+        // Dalamud dispatches whole command names. Claim only available saved slots
+        // and keep the help list compact. Dispose removes successful aliases only.
+        for(int slot=1;slot<=ChatInput.SavedLimit;slot++){
+            string alias=$"/sa{slot}";
+            var info=new CommandInfo(SymbolCommand){
+                ShowInHelp=slot==1,
+                HelpMessage=$"PSO2 Chat • /sa1 through /sa{ChatInput.SavedLimit} preview saved pictures locally. Use /pso2chat list for numbers."
+            };
+            if(!commands.Commands.ContainsKey(alias) && commands.AddHandler(alias,info))aliases.Add(alias);
+            else log.Warning("Shortcut {Alias} unavailable. Use /pso2chat sa {Number} instead.",alias,slot);
         }
         pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Settings;pi.UiBuilder.OpenMainUi+=Open;
         framework.Update+=Tick;chat.ChatMessageUnhandled+=OnChat;
@@ -88,17 +107,19 @@ public sealed partial class Plugin : IDalamudPlugin {
         try{
             if(new FileInfo(file).Length>512000)throw new InvalidDataException();
             var p=JsonSerializer.Deserialize<Prefs>(File.ReadAllBytes(file))??throw new InvalidDataException();
+            p.Speech&=SpeechChannel.All;
+            p.Lighting=p.Lighting.Clamped();
             p.Scale=Math.Clamp(p.Scale,.65f,1.6f);p.Height=Math.Clamp(p.Height,.03f,.85f);p.Duration=Math.Clamp(p.Duration,2,9);
-            foreach(string saved in p.Art.Take(96)){
+            foreach(string saved in p.Art.Take(ChatInput.SavedLimit)){
                 var pair=saved.Split('|',2);
                 if(pair.Length!=2||ArtCode.Decode(pair[0]) is not {} art)throw new InvalidDataException();
                 art.Name=SafeName(pair[1]);shelf.Add(art);
             }
-            foreach(var key in p.Favorites.Take(96))if(key.Length==16 && shelf.Any(a=>a.Key==key))favorites.Add(key);
+            foreach(var key in p.Favorites.Take(ChatInput.SavedLimit))if(key.Length==16 && shelf.Any(a=>a.Key==key))favorites.Add(key);
             if(p.Remember)foreach(var code in p.Recent.Take(24)){
                 if(ArtCode.Decode(code) is {} a && !AllImages().Any(x=>x.Key==a.Key))recent.Add(a);
             }
-            p.SymbolHeight=Math.Clamp(p.SymbolHeight,.3f,5);p.Slots=Math.Clamp(p.Slots,1,8);prefs=p;
+            p.SymbolGap=Math.Clamp(p.SymbolGap,0,40);p.Slots=Math.Clamp(p.Slots,1,8);prefs=p;
         }catch(Exception e){
             protect=true;notice="Library unreadable. Saving paused to protect your file.";log.Warning(e,notice);
         }
@@ -121,33 +142,19 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Open()=>open=true;
     void Settings(){open=true;tab=3;}
     void OnCommand(string _,string args){
+        if(HandleChatCommand(args))return;
         if(args.TrimStart().StartsWith("ci",StringComparison.OrdinalIgnoreCase)){
             var words=args.Trim().Split(' ',2);
             CutCommand("/"+words[0],words.Length>1?words[1]:"");return;
         }
         switch(args.Trim().ToLowerInvariant()){
-            case "preview":Preview();break;
+            case "preview":if(selected==null && !useCut && string.IsNullOrWhiteSpace(draft))RunPortraitCheck();else{Preview();CommandNote(notice);}break;
             case "settings":Settings();break;
             case "clear":Clear();notice="Session cleared.";break;
             default:open=!open;break;
         }
     }
-    void Clear(){BeginSymbols();feed.Clear();pending.Clear();marquee.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
-    // Read the original sender payload. An alias or display name alone cannot establish a match.
-    void OnChat(IChatMessage m){
-        bool mine=m.SourceKind==XivChatRelationKind.LocalPlayer || m.LogKind==XivChatType.TellOutgoing;
-        if((!mine && !prefs.Cues) || m.IsHandled || pending.Count>=32 || m.LogKind is not
-          (XivChatType.Party or XivChatType.CrossParty or XivChatType.TellIncoming or XivChatType.TellOutgoing or XivChatType.Say))return;
-        if(m.OriginalMessage.ByteLength>768 || m.OriginalSender.ByteLength>512)return;
-        try{
-            var text=m.OriginalMessage.ExtractText();
-            if(!text.StartsWith("[PSO2 ",StringComparison.Ordinal))return;
-            if(mine){pending.Enqueue(("",0,text));return;}
-            var from=SeString.Parse(m.OriginalSender.Data.Span).Payloads.OfType<PlayerPayload>().SingleOrDefault();
-            if(from==null||from.World.RowId==0)return;
-            pending.Enqueue((from.PlayerName,from.World.RowId,text));
-        }catch(InvalidOperationException){}catch(Exception ex){log.Verbose(ex,"Ignored an unreadable chat cue.");}
-    }
+    void Clear(){localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
     List<nint>? Addresses(string id){
         try{
             var ipc=pi.GetIpcSubscriber<List<nint>>(id+".GetHandledAddresses");
@@ -157,7 +164,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     string? Receiver(IPlayerCharacter who){
         if(who.Address==0 || who.ObjectIndex==0)return null;
         if(prefs.Snow && snow.Ready && snow.Paired(who.ObjectIndex))return "Snowcloak";
-        foreach(string id in providerIds)if(Addresses(id)?.Contains(who.Address)==true)
+        foreach(string id in providerIds)if(id!="Snowcloak" && Addresses(id)?.Contains(who.Address)==true)
             return id=="MareSynchronos"?"Mare-compatible":id;
         return null;
     }
@@ -169,16 +176,20 @@ public sealed partial class Plugin : IDalamudPlugin {
     }
     void Receive(IPlayerCharacter who,string via,Message item,string nonce){
         var label=Protocol.Clean(who.Name.TextValue);
-        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce,Environment.TickCount64))return;
+        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64))return;
         Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId));
     }
     void Tick(IFramework _){
         long now=Environment.TickCount64;
         if(dirty && now>=saveAt)Save();
         bool logged=actors.LocalPlayer!=null;
+        TickSpeech(now,logged);
         marquee.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
-        live.Update(prefs.Live && logged && prefs.Overlays && !game.GameUiHidden,marquee,now);
+        symbols.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
+        live.Update(prefs.Live && logged && prefs.Overlays && !game.GameUiHidden,marquee,now,prefs.Lighting);
+        ObserveCheck(now,logged);
         snow.Tick(logged && prefs.Snow);
+        TickRelay(now);
         if(!logged && wasLogged){Clear();if(!prefs.Remember)recent.Clear();}wasLogged=logged;
         if(!logged)return;
         if(open && tab==3 && now>=nextStatus){
@@ -195,7 +206,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             }
             if(!prefs.Cues)continue;
             var player=actors.PlayerObjects.OfType<IPlayerCharacter>().FirstOrDefault(p=>
-                p.ObjectIndex!=0 && p.HomeWorld.RowId==cue.world && p.Name.TextValue==cue.name);
+                p.ObjectIndex is >0 and <400 && p.IsValid() && p.IsTargetable && p.HomeWorld.RowId==cue.world && p.Name.TextValue==cue.name);
             if(player!=null && Receiver(player) is {} via && Protocol.ReadCue(cue.line,AllImages()) is {} item)
                 Receive(player,via+" · chat",item,Guid.NewGuid().ToString("N"));
         }
@@ -203,7 +214,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Pick(SymbolArt? picture){selected=picture;combine=false;if(picture!=null)useCut=false;}
     Message Compose(){
         bool cut=selected==null?useCut:combine;
-        return new(Protocol.Clean(draft),cut?mood:-1,selected,Angle:cut?angle:1);
+        return new(Protocol.Clean(draft),cut?mood:-1,selected,Angle:cut?angle:Protocol.DefaultAngle);
     }
     bool Ready(Message m){
         if(m.Mood>=0 && !prefs.Live){notice="Turn on live cut-ins under Sharing & display first.";open=true;tab=3;return false;}
@@ -212,10 +223,17 @@ public sealed partial class Plugin : IDalamudPlugin {
     }
     void CutCommand(string cmd,string args){
         if(!Protocol.Command(cmd,args,out var item)){
-            notice="Use /ci1 to /ci9, optionally followed by angle 1-5 and text.";open=true;tab=0;return;
+            notice="Use /ci1 to /ci9, optionally followed by angle 1-5 and text.";CommandNote(notice);return;
         }
-        if(!Ready(item))return;
-        if(prefs.ShareCommands && prefs.Snow)Send(item);
+        if(!Ready(item)){CommandNote(notice);return;}
+        if(!prefs.Overlays){CommandNote("Enable pop-ups in /pso2chat settings before using /ci. Nothing sent.");return;}
+        if(actors.LocalPlayer==null){CommandNote("Log in to use cut-ins. Nothing sent.");return;}
+        if(prefs.ShareCommands && prefs.Snow){
+            if(!Send(item)){
+                CommandNote(notice+" Showing locally.");
+                Add(new(Speaker,"Local preview",item,true));
+            }
+        }
         else Add(new(Speaker,"Local preview",item,true));
     }
     void Add(Card card){
@@ -228,25 +246,42 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         if(feed.Count>=60)feed.RemoveAt(0);
         feed.Add(card);scroll=true;
-        if(prefs.Overlays && (card.Item.Art!=null||prefs.Live && card.Item.Mood>=0))
-            marquee.Add(card,Environment.TickCount64,prefs.Slots,(long)(prefs.Duration*1000));
+        PostInlineArt(card);
+        var speaker=new SpeakerKey(card.ObjectId,card.World,card.Speaker);
+        bool portrait=prefs.Live && card.Item.Mood>=0 && speaker.IsValid;
+        // A live cut-in already has a caption. Plain posts and captioned pictures
+        // can speak independently without creating a portrait.
+        if(!portrait && (EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
+            var from=new SpeechSource(card.Speaker,card.World,card.Own);
+            speech.Add(new(from,card.Item.Text,SpeechChannel.Plugin,"PSO2",Environment.TickCount64),
+                       prefs.Slots,prefs.Duration,card.ObjectId);
+        }
+        if(prefs.Overlays && (card.Item.Art!=null || portrait))
+            (portrait?marquee:symbols).Add(card,Environment.TickCount64,prefs.Slots,(long)(prefs.Duration*1000),
+                waitForPortrait:portrait,hasSymbol:card.Item.Art!=null,speaker:speaker);
     }
     string Speaker=>actors.LocalPlayer?.Name.TextValue??"Preview";
     void Preview(){
         var m=Compose();
         if(!Ready(m))return;
-        Add(new(Speaker,"Local preview",m,true));notice="Previewed locally. Nothing sent.";
+        if(!prefs.Overlays && (m.Mood>=0 || m.Art!=null)){
+            notice="Enable pop-ups under Sharing & display to see a preview.";return;
+        }
+        if(m.Mood>=0){RunPortraitCheck(m);return;}
+        Add(new(Speaker,"Local preview",m,true));
+        notice="Previewed locally. Nothing sent.";
     }
-    void Send(Message? post=null){
+    bool Send(Message? post=null){
         var item=post??Compose();
-        if(item.Art!=null && Encoding.UTF8.GetByteCount(item.Text)>255){notice="Shorten the caption to 255 UTF-8 bytes.";return;}
-        if(!Ready(item))return;
-        if(!prefs.Snow||!snow.Ready||actors.LocalPlayer==null){notice="Snowcloak sharing is unavailable.";return;}
+        if(item.Art!=null && Encoding.UTF8.GetByteCount(item.Text)>255){notice="Shorten the caption to 255 UTF-8 bytes.";return false;}
+        if(!Ready(item))return false;
+        if(!prefs.Snow||!snow.Ready||actors.LocalPlayer==null){notice="Snowcloak sharing is unavailable.";return false;}
         if(!snow.Send(Protocol.Pack(item,DateTimeOffset.UtcNow.ToUnixTimeSeconds()))){
-            notice="No update sent. Check Snowcloak or wait a few seconds.";return;
+            notice="No update sent. Check Snowcloak or wait a few seconds.";return false;
         }
         if(post==null)combine=false;
         Add(new(Speaker,"Snowcloak · shared",item,true));notice="Snowcloak accepted this update for eligible pairs.";
+        return true;
     }
     void CopyCue(Message? post=null){
         var m=post??Compose();
@@ -260,7 +295,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         chat.ChatMessageUnhandled-=OnChat;framework.Update-=Tick;
         pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Settings;pi.UiBuilder.OpenMainUi-=Open;
         foreach(var alias in aliases)commands.RemoveHandler(alias);
-        live.Dispose();
-        commands.RemoveHandler(Cmd);snow.Dispose();Save();Clear();ClosePictures();
+        relay.Dispose();live.Dispose();
+        DisposeInlineArt();snow.Dispose();Save();Clear();ClosePictures();
     }
 }

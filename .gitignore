@@ -9,3 +9,10 @@
 *.zip
 *.pdb
 *.dll
+library.json*
+members.json*
+.env*
+*.key
+*.pfx
+*.pem
+*.p12

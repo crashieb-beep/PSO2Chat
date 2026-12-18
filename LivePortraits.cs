@@ -7,9 +7,11 @@ using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
 using FFXIVClientStructs.FFXIV.Client.System.Memory;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using Scene = FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using ClientFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 using KernelTexture = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture;
 using Item = Lumina.Excel.Sheets.Item;
+using Colors = FFXIVClientStructs.FFXIV.Shader.CustomizeParameter;
 using static System.MathF;
 
 namespace SignalChat;
@@ -18,15 +20,20 @@ public sealed partial class Plugin {
     sealed unsafe class LivePortraits(ITextureProvider textures, IClientState client,
         ICondition condition, IDataManager data, IObjectTable actors, IPluginLog log) : IDisposable {
 
-        sealed class View(int id, Marquee<Card>.Slot post) {
+        sealed class View(int id, int displayIndex, Marquee<Card>.Slot post) {
+            // Native render slots are allocated independently of the on-screen order.
+            public readonly bool Right=CutInLayout.IsRight(displayIndex);
             public readonly int Id=id;
-            public readonly Marquee<Card>.Slot Post=post;
+            public Marquee<Card>.Slot Post=post;
+            public bool Changed=true;
+            public CharaViewModelData Model;
             public CharaViewPortrait* Preview;
             public CharaViewCharacterData* Outfit;
-            public KernelTexture* Bound;
+            public KernelTexture* Bound, Saved;
             public nint Owner, Camera, StageCamera;
             public bool Revealed;
             public int Settled;
+            public PortraitLighting? AppliedLighting;
             public bool Setup;
             public bool Visible;
             public float Front;
@@ -38,9 +45,11 @@ public sealed partial class Plugin {
         readonly long[] available=new long[8];
         readonly Dictionary<(int Slot,ushort Set,byte Variant),uint> items=new();
         bool blocked;
-        public string Status {get;private set;}="Use /ci2 1 for a local smile.";
+        public string Status {get;private set;}="Choose an expression and select Preview.";
         static readonly byte[] Expressions=[1,2,16,7,17,6,1,14,18];
-        static readonly bool Supported=typeof(CharaViewPortrait).Assembly.GetName().Version==new Version(7,58,1,9564);
+        public static readonly Version? ToolVersion=typeof(CharaViewPortrait).Assembly.GetName().Version;
+        public static readonly bool Supported=ToolVersion==new Version(7,58,1,9564);
+
         readonly Dictionary<uint,(ushort Set,byte Variant)> modelByItem=new();
         static readonly int[] Slots=[2,3,4,6,7,8,9,10,11,12];
 
@@ -97,12 +106,28 @@ public sealed partial class Plugin {
             }
         }
 
+        static Scene.Human* VisibleHuman(Character* actor){
+            var draw=actor->DrawObject;
+            if(draw==null || draw->GetObjectType()!=Scene.ObjectType.CharacterBase)return null;
+            var body=(Scene.CharacterBase*)draw;
+            return body->GetModelType()==Scene.CharacterBase.ModelType.Human?(Scene.Human*)body:null;
+        }
+
         bool Open(View v,IPlayerCharacter who){
             IndexItems();
             var source=(Character*)who.Address;
             CharaViewModelData md=default;
             md.CopyFromCharacter(source);
+            // Character.DrawData can hold the base appearance even when the
+            // visible model uses different gear, stains and customization.
+            var human=VisibleHuman(source);
+            if(human==null)return false;
+            md.CustomizeData=human->Customize;
+            human->EquipmentModels.CopyTo(md.EquipmentModelIds);
+            md.VisorClosed=human->VisorToggled;
+            md.HeadgearHidden=human->Head.Id==0;
             if(md.CustomizeData.Race is <1 or >8 || md.CustomizeData.Sex>1)return false;
+            v.Model=md;
             var ui=IMemorySpace.GetUISpace();
             if(ui==null)return false;
             var outfit=v.Outfit=who.ObjectIndex==0?CharaViewCharacterData.CreateFromLocalPlayer():CharaViewCharacterData.Create();
@@ -142,15 +167,19 @@ public sealed partial class Plugin {
         int FindSlot(bool local,long now){
             var manager=OffscreenRenderingManager.Instance();
             if(manager==null)return -1;
-            ReadOnlySpan<int> order=local?[3,7,6,5,4,2,1,0]:[7,6,5,3,4,2,1,0];
+            ReadOnlySpan<int> order=local?[3,0,2,4,7,6,5,1]:[7,6,5,3,4,2,1,0];
+            // This client keeps camera objects even for idle slots. Check the
+            // actual preview actor and game windows, then track the camera in use.
             foreach(int i in order){
                 if(now<available[i] || i>=manager->BackgroundTextures.Length ||
-                   manager->BackgroundTextures[i].Value!=null || Occupant(i)!=0 || Reserved(i))continue;
+                   i>=manager->Cameras.Length || Occupant(i)!=0 || Reserved(i))continue;
                 if(!views.Any(v=>v?.Id==i))return i;
             }
             return -1;
         }
 
+        // FFXIV installs its own backdrop during startup and can retain it after
+        // the actor and camera have gone. Only compare our binding once installed.
         static bool Bound(View v){
             var manager=OffscreenRenderingManager.Instance();
             return manager!=null && v.Id<manager->BackgroundTextures.Length &&
@@ -164,13 +193,35 @@ public sealed partial class Plugin {
             return v.Camera==0 || (nint)v.Preview->Camera==v.Camera;
         }
 
+        static void Bind(View v,OffscreenRenderingManager* manager,KernelTexture* next){
+            if(v.Bound==next)return;
+            // The manager retains one reference. Preserve its original reference
+            // across the animation, independently of the cache's own references.
+            var previous=v.Bound;
+            if(previous==null)v.Saved=manager->BackgroundTextures[v.Id].Value;
+            next->IncRef();
+            manager->BackgroundTextures[v.Id]=next;
+            v.Bound=next;
+            if(previous!=null)previous->DecRef();
+        }
+        static void Restore(View v,bool owned){
+            if(v.Bound==null)return;
+            if(owned && Bound(v)){
+                OffscreenRenderingManager.Instance()->BackgroundTextures[v.Id]=v.Saved;
+                v.Bound->DecRef();
+            }else if(v.Saved!=null){
+                // A replacement binding is the new owner's responsibility.
+                v.Saved->DecRef();
+            }
+            v.Bound=v.Saved=null;
+        }
         static void Aim(View v, Character* actor){
             var preview=v.Preview;
             var scene=preview->Camera;
             var rc=scene->RenderCamera;
             var p=actor->Position;
             var (cam,target)=PortraitMath.Orbit(new(p.X,p.Y,p.Z),v.Front,v.Post.Value.Item.Angle,
-                actor->GetHeight(),actor->DrawData.CustomizeData.Race==3,rc==null?0:Abs(rc->ProjectionMatrix.M11));
+                actor->GetHeight(),actor->DrawData.CustomizeData.Race==3,rc==null?0:Abs(rc->ProjectionMatrix.M11),v.Right);
             preview->ImageRotation=0;
             preview->CameraTarget=new(target.X,target.Y,target.Z,0);
             preview->CameraPosition=new(cam.X,cam.Y,cam.Z,0);
@@ -178,44 +229,77 @@ public sealed partial class Plugin {
             scene->Position=new(cam.X,cam.Y,cam.Z);
             scene->LookAtVector=new(target.X,target.Y,target.Z);
             scene->Vector_1=new(0,1,0);
-            // Use native portrait tracking, which knows where this face's eyes
-            // are. This is the separate UI subject, never the world speaker.
+            // The eyes keep contact with the portrait camera. Tracking with the
+            // head too would turn the face back out of its inward angle.
             actor->LookAt.CameraVector=scene->Position;
-            actor->LookAt.BannerCameraFollowFlag=LookAtContainer.BannerCameraFollowFlags.Head |
-                LookAtContainer.BannerCameraFollowFlags.Eyes;
+            actor->LookAt.BannerCameraFollowFlag=LookAtContainer.BannerCameraFollowFlags.Eyes;
         }
-        bool Render(View v,long now){
+        // Read the colors applied by appearance tools after customization. Only
+        // update the private portrait's own draw buffer, never the source actor.
+        static void MatchColors(Scene.Human* source,Scene.Human* copy){
+            if(source==null || copy==null || source==copy)return;
+            if(source->Customize.Race!=copy->Customize.Race || source->Customize.Sex!=copy->Customize.Sex ||
+                source->Customize.Hairstyle!=copy->Customize.Hairstyle)return;
+            var from=source->CustomizeParameterCBuffer;
+            var to=copy->CustomizeParameterCBuffer;
+            if(from==null || to==null || from==to ||
+                from->ByteSize<sizeof(Colors) || to->ByteSize<sizeof(Colors))return;
+            var src=from->TryGetBuffer<Colors>();
+            var dst=to->TryGetBuffer<Colors>();
+            if(src.IsEmpty || dst.IsEmpty || src.Overlaps(dst))return;
+            var colors=src[0];
+            foreach(float component in System.Runtime.InteropServices.MemoryMarshal.Cast<Colors,float>(src[..1]))
+                if(!float.IsFinite(component))return;
+            colors.LeftColor.W=dst[0].LeftColor.W;
+            colors.RightColor.W=dst[0].RightColor.W;
+            dst[0].MainColor=colors.MainColor;
+            dst[0].MeshColor=colors.MeshColor;
+            dst[0].LeftColor=colors.LeftColor;
+            dst[0].RightColor=colors.RightColor;
+            dst[0].SkinColor=colors.SkinColor;
+            dst[0].LipColor=colors.LipColor;
+            dst[0].OptionColor=colors.OptionColor;
+        }
+
+        static bool Matches(View v,IPlayerCharacter who){
+            var human=VisibleHuman((Character*)who.Address);
+            if(human==null || !human->Customize.Data.SequenceEqual(v.Model.CustomizeData.Data))return false;
+            var gear=human->EquipmentModels;
+            for(int i=0;i<gear.Length;i++)
+                if(gear[i].Value!=v.Model.EquipmentModelIds[i].Value)return false;
+            return human->VisorToggled==v.Model.VisorClosed;
+        }
+
+        bool Render(View v,long now,IPlayerCharacter who,PortraitLighting lighting){
             v.Visible=false;
             var preview=v.Preview;
             var manager=OffscreenRenderingManager.Instance();
             var f=ClientFramework.Instance();
-            if(manager==null || f==null || !SameCamera(v) || !Bound(v) || Occupant(v.Id)!=v.Owner)return false;
+            if(manager==null || f==null || !SameCamera(v) || Occupant(v.Id)!=v.Owner ||
+               preview->ClientObjectIndex!=v.Id || (v.Bound!=null && !Bound(v)))return false;
             var msg=v.Post.Value.Item;
-            if(preview->State>=4){
-                if(preview->ClientObjectIndex!=v.Id)return false;
-                var bg=backgrounds.Get(msg.Mood,(now-v.Post.Start)/1000f);
-                if(bg==null)return false;
-                preview->BackgroundState=0;
-                manager->BackgroundTextures[v.Id]=bg;
-                v.Bound=bg;
-            }
             preview->Render((uint)f->FrameCounter);
             if(v.Owner==0)v.Owner=Occupant(v.Id);
-            if(preview->State!=6 || v.Bound==null || v.Owner==0)return true;
-            if(preview->ClientObjectIndex!=v.Id || !Bound(v) || v.Owner==0 || Occupant(v.Id)!=v.Owner)return false;
+            if(preview->State!=6 || v.Owner==0)return true;
+            if(preview->ClientObjectIndex!=v.Id || Occupant(v.Id)!=v.Owner || !SameCamera(v) ||
+                (v.Bound!=null && !Bound(v)))return false;
             var actor=preview->GetCharacter();
             if(actor==null || (nint)actor!=v.Owner || actor->ObjectIndex!=440+v.Id)return false;
+            var bg=backgrounds.Get(msg.Mood,(now-v.Post.Start)/1000f);
+            if(bg==null)return false;
+            Bind(v,manager,bg);
             if(!v.Revealed){
                 preview->ToggleCharacterVisibility(true);
                 v.Revealed=true;
             }
             if(actor->DrawObject==null || preview->Camera==null || preview->Camera->RenderCamera==null)return true;
-            if(!preview->CharacterLoaded && !preview->CharaViewPortraitCharacterLoaded && !actor->IsReadyToDraw())return true;
+            if(!actor->IsReadyToDraw())return true;
             if(!SameCamera(v))return false;
             v.Camera=(nint)preview->Camera;
             v.StageCamera=(nint)manager->Cameras[v.Id].Value;
             if(++v.Settled<3)return true;
             if(v.Settled==3){
+                preview->ToggleCharacterVisibility(true);
                 preview->SetPose(1);
                 preview->ToggleAnimationPlayback(false);
                 preview->ResetCamera();
@@ -224,13 +308,23 @@ public sealed partial class Plugin {
                 float dx=a.X-b.X,dz=a.Z-b.Z;
                 v.Front=dx*dx+dz*dz>.01f?Atan2(dx,dz):actor->Rotation;
                 preview->SetCameraZoom(138);
-                preview->SetAmbientLightingColor(255,255,255);
-                preview->SetAmbientLightingBrightness(82);
-                preview->SetDirectionalLightingColor(255,249,242);
-                preview->SetDirectionalLightingBrightness(90);
-                preview->SetDirectionalLightingAngle(-15,25);
             }
-            if(v.Settled==5){
+            // Apply on setup and when the user adjusts an active portrait.
+            // Reuse the actor, camera, expression and display clock.
+            if(v.AppliedLighting!=lighting){
+                preview->SetAmbientLightingColor(255,255,255);
+                preview->SetAmbientLightingBrightness((byte)lighting.Fill);
+                preview->SetDirectionalLightingColor(255,249,242);
+                preview->SetDirectionalLightingBrightness((byte)lighting.Main);
+                preview->SetDirectionalLightingAngle((short)lighting.Vertical,(short)lighting.Horizontal);
+                v.AppliedLighting=lighting;
+            }
+            if(v.Settled>=5){
+                MatchColors(VisibleHuman((Character*)who.Address),VisibleHuman(actor));
+            }
+            if(v.Settled>=5 && v.Changed){
+                v.Changed=false;
+                if(actor->Timeline.LipsOverride!=0)actor->Timeline.SetLipsOverrideTimeline(0);
                 preview->SetExpression(Expressions[msg.Mood]);
                 if(msg.Mood!=6 && msg.Text.Length!=0){
                     int duration=msg.Text.Length<12?0:msg.Text.Length<36?1:2;
@@ -238,21 +332,23 @@ public sealed partial class Plugin {
                 }
             }
             Aim(v,actor);
-            v.Visible=v.Settled>=8;
+            v.Visible=v.Settled>=15;
             return true;
         }
-        public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect){
-            texture=default;aspect=1;
+        public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect,out bool small){
+            texture=default;aspect=1;small=false;
             if(blocked || views[i] is not {Visible:true} v || v.Post!=post ||
                !Safe() || Reserved(v.Id) || !SameCamera(v) || !Bound(v) || v.Owner==0 || Occupant(v.Id)!=v.Owner)return false;
             var rt=RenderTargetManager.Instance()->GetCharaViewTexture((uint)v.Id);
             if(rt==null || rt->D3D11ShaderResourceView==null || rt->ActualHeight==0 || rt->ActualWidth==0)return false;
             texture=new ImTextureID((nint)rt->D3D11ShaderResourceView);
             aspect=(float)rt->ActualWidth/rt->ActualHeight;
+            small=v.Model.CustomizeData.Race==3;
+            Status="Cut-in playing.";
             return true;
         }
 
-        public void Update(bool enabled,Marquee<Card> posts,long now){
+        public void Update(bool enabled,Marquee<Card> posts,long now,PortraitLighting lighting){
             if(blocked || !enabled || !posts.Slots.Any(s=>s?.Value.Item.Mood>=0)){
                 CloseAll();Array.Clear(skipped);return;
             }
@@ -261,20 +357,30 @@ public sealed partial class Plugin {
                 if(!Safe()){CloseAll();Status="Paused during a scene change or game portrait.";return;}
                 for(int i=0;i<8;i++){
                     var post=posts.Slots[i];
-                    if(views[i] is {} old && (old.Post!=post || Reserved(old.Id)))Close(i);
+                    if(views[i] is {} old && (post==null || !post.CanRenderPortrait(now) || Reserved(old.Id)))Close(i);
                     if(skipped[i]!=post)skipped[i]=null;
-                    if(blocked || post==null || skipped[i]!=null || post.Value.Item.Mood<0)continue;
+                    if(blocked || post==null || !post.CanRenderPortrait(now) || skipped[i]!=null || post.Value.Item.Mood<0)continue;
                     var who=Resolve(post.Value);
                     if(who==null){Close(i);Status="Waiting for a visible player.";continue;}
+                    if(views[i] is {} active && active.Post!=post){
+                        // Refresh in place, preserving the camera, actor and mod
+                        // collection. Recreate only if the speaker or gear changed.
+                        if(active.Post.Speaker is {} key && post.Speaker==key && Matches(active,who)){
+                            active.Post=post;
+                            active.Changed=true;
+                            active.Visible=false;
+                            active.Settled=Math.Min(active.Settled,5);
+                        }else Close(i);
+                    }
                     if(views[i]==null){
                         var id=FindSlot(post.Value.Own,now);
                         if(id<0){Status="Waiting for a free portrait slot.";continue;}
-                        var next=views[i]=new View(id,post);
+                        var next=views[i]=new View(id,i,post);
                         if(!Open(next,who)){Close(i);skipped[i]=post;Status="Appearance unavailable.";continue;}
                     }
                     var view=views[i]!;
-                    if(!Render(view,now)){Close(i);skipped[i]=post;if(!blocked)Status="Preview interrupted.";continue;}
-                    Status=view.Visible?"Live portrait active.":"Preparing the speaker…";
+                    if(!Render(view,now,who,lighting)){Close(i);skipped[i]=post;if(!blocked)Status="Portrait slot changed. Close other game previews and retry.";continue;}
+                    if(!view.Visible)Status="Preparing the speaker…";
                 }
             }catch(Exception ex){
                 blocked=true;Status="Previews paused after a render error.";
@@ -286,16 +392,17 @@ public sealed partial class Plugin {
             if(views[index] is not {} v)return;
             views[index]=null;
             available[v.Id]=Environment.TickCount64+350;
-            if(v.Bound!=null && Bound(v))OffscreenRenderingManager.Instance()->BackgroundTextures[v.Id]=null;
             if(v.Preview!=null){
                 if(v.Setup){
                     // Never let a stale destructor delete another preview's actor.
                     nint current=Occupant(v.Id);
                     if(current!=v.Owner || !SameCamera(v) || ClientFramework.Instance()==null || !client.IsLoggedIn){
+                        Restore(v,false);
                         blocked=true;Status="Live previews paused because a game window took the slot.";
                         log.Warning("Lost native portrait ownership. Quarantining it until game exit.");
                         return;
                     }
+                    Restore(v,true);
                     v.Preview->Release();
                     v.Preview->Dtor(0);
                 }

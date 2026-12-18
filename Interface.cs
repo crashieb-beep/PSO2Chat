@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using Dalamud.Interface.Textures.TextureWraps;
 
 namespace SignalChat;
@@ -13,8 +14,28 @@ public sealed partial class Plugin {
         ImGui.PushStyleColor(ImGuiCol.Button,new Vector4(.05f,.39f,.52f,1));
         bool b=ImGui.Button(title);ImGui.PopStyleColor();return b;
     }
+    // This supported ChatLog layout places the hide button at 1 -> 11 -> 13.
+    // The container shifts its children when the Novice Network icon appears.
+    static readonly bool ChatButtonSupported=typeof(AddonChatLog).Assembly.GetName().Version==new Version(7,58,1,9564);
+    unsafe void DrawChatButton(){
+        if(!prefs.ShowChatButton || !ChatButtonSupported || game.GameUiHidden || actors.LocalPlayer==null)return;
+        var addon=game.GetAddonByName("ChatLog",1);
+        if(addon.IsNull || !addon.IsReady || !addon.IsVisible)return;
+        var logWindow=(AddonChatLog*)addon.Address;
+        var root=logWindow->RootNode;
+        if(root==null || logWindow->Alpha==0 || !root->IsVisible())return;
+        var close=logWindow->GetNodeById(13);
+        if(close==null || close->NodeId!=13 || !close->IsVisible() || close->IsDrawDisabled)return;
+        var controls=close->ParentNode;
+        if(controls==null || controls->NodeId!=11 || controls->ParentNode!=root || !controls->IsVisible())return;
+        Vector2 position=new(close->ScreenX,close->ScreenY);
+        Vector2 size=new(close->Width*close->Transform.M11,close->Height*close->Transform.M22);
+        byte opacity=Math.Min(logWindow->Alpha,Math.Min(controls->Color.A,close->Color.A));
+        if(ChatButton.Draw(position,size,open,opacity))open=!open;
+    }
     void Draw(){
-        PictureTick();Overlay();
+        PictureTick();DrawChatButton();Overlay();
+        if(!open || tab!=3)relayKey="";
         if(!open)return;
         ImGui.SetNextWindowSize(new(905,670),ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new(790,600),new(1900,1600));
@@ -42,24 +63,34 @@ public sealed partial class Plugin {
         } finally{ImGui.End();}
     }
     void Overlay(){
-        if(!prefs.Overlays){marquee.Clear();return;}
+        if(!prefs.Overlays){marquee.Clear();symbols.Clear();return;}
+        if(game.GameUiHidden)return;
         long now=Environment.TickCount64;
         marquee.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
+        symbols.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
         var view=ImGui.GetMainViewport();
         if(view.Size.X<1||view.Size.Y<1)return;
         var d=ImGui.GetForegroundDrawList();
         BeginSymbols();
         for(int i=0;i<prefs.Slots;i++){
+            if(symbols.Slots[i] is {} art)
+                ShowSymbol(art.Value,art.Start,(now-art.Start)/1000f,art.Duration/1000f);
             if(marquee.Slots[i] is not {} slot)continue;
             var card=slot.Value;
             var item=card.Item;
             var t=(now-slot.Start)/1000f;
-            var life=(slot.Until-slot.Start)/1000f;
-            if(item.Art!=null)ShowSymbol(card,i,t,life);
+            var life=slot.Duration/1000f;
+            if(item.Art!=null && t<life)ShowSymbol(card,slot.Start,t,life);
             if(item.Mood<0)continue;
-            var (xy,k)=Marquee<Card>.Locate(view.Size,i,prefs.Slots,prefs.Scale,prefs.Height);
-            if(!prefs.Live || !live.TryTexture(i,slot,out var face,out var aspect))continue;
-            CutIn.Draw(d,view.Pos+xy,k,card.Speaker,item,t,life,face,aspect,i%2!=0);
+            if(!prefs.Live || !live.TryTexture(i,slot,out var face,out var aspect,out var small))continue;
+            if(!slot.TryStartPortrait(now))continue;
+            t=(now-slot.PortraitStart)/1000f;
+            var frame=CutInLayout.Locate(view.Size,i,prefs.Slots,prefs.Scale,prefs.Height).Enter(t,view.Pos);
+            var bounds=CutIn.Draw(d,frame,card.Speaker,item,t,life,face,aspect,small);
+            if(bounds.End.X>bounds.Start.X){
+                occupied.Add(new(bounds.Start,bounds.End));
+                if(card.Own && ReferenceEquals(localCheck,item))checkDrawn=true;
+            }
         }
         EndSymbols();
     }
@@ -69,7 +100,9 @@ public sealed partial class Plugin {
         if(!c.Own){
             Same();if(ImGui.SmallButton(muted.Contains(c.Speaker)?"Unmute":"Mute")){
                 if(!muted.Add(c.Speaker)){muted.Remove(c.Speaker);}else{
-                    marquee.Clear();
+                    speech.Lines.RemoveAll(x=>!x.Post.From.Local && x.Post.From.Name==c.Speaker);
+                    marquee.RemoveWhere(post=>!post.Own && post.Speaker==c.Speaker);
+                    symbols.RemoveWhere(post=>!post.Own && post.Speaker==c.Speaker);
                 }
             }
         }
@@ -86,6 +119,7 @@ public sealed partial class Plugin {
         float avail=ImGui.GetContentRegionAvail().X;
         if(ImGui.BeginChild("##timeline",new(avail-295,0))){
             Header("SESSION");Same();
+            if(ImGui.SmallButton("Test cut-in"))RunPortraitCheck();Same();
             if(ImGui.SmallButton("Clear")){Clear();notice="History and session mutes cleared.";}
             float room=ImGui.GetContentRegionAvail().Y;
             if(ImGui.BeginChild("##feed",new(0,Math.Max(142,room-8*ImGui.GetFrameHeightWithSpacing()-35)),true)){
@@ -117,6 +151,7 @@ public sealed partial class Plugin {
             if(ActionButton("Preview"))Preview();
             Same();if(ImGui.Button("Copy chat cue"))CopyCue();
             if(prefs.Snow && snow.Ready){Same();if(ImGui.Button("Share with Snowcloak pairs"))Send();}
+            if(relay.Ready && ImGui.Button("Share via relay"))SendRelay();
             ImGui.TextDisabled("Chat cue preview");
             ImGui.PushTextWrapPos();ImGui.TextUnformatted(Protocol.Cue(Compose()));ImGui.PopTextWrapPos();
             if(prefs.Snow && snow.Ready)ImGui.TextColored(Amber,"Snowcloak sharing reaches all eligible pairs.");
@@ -137,14 +172,44 @@ public sealed partial class Plugin {
             if(!AllImages().Any())ImGui.TextWrapped("Import a favorite or save pictures you receive. Picking a thumbnail starts with the picture alone.");
         }ImGui.EndChild();
     }
+    void LightingOptions(){
+        if(!ImGui.CollapsingHeader("Portrait lighting"))return;
+        ImGui.TextWrapped("Changes apply to all cut-ins on this PC. Lower the fill for deeper shadows or lower the main light for softer highlights.");
+        var current=prefs.Lighting;
+        int fill=current.Fill,main=current.Main,h=current.Horizontal,v=current.Vertical;
+        const int horizontal=PortraitLighting.MaxHorizontal,vertical=PortraitLighting.MaxVertical;
+        ImGui.SliderInt("Fill light",ref fill,0,PortraitLighting.MaxBrightness,"%d",ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SliderInt("Main light",ref main,0,PortraitLighting.MaxBrightness,"%d",ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SliderInt("Horizontal angle",ref h,-horizontal,horizontal,"%d°",ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SliderInt("Vertical angle",ref v,-vertical,vertical,"%d°",ImGuiSliderFlags.AlwaysClamp);
+        var next=new PortraitLighting{Fill=fill,Main=main,Horizontal=h,Vertical=v}.Clamped();
+        if(ActionButton("Preview lighting")){
+            if(!prefs.Overlays)notice="Turn on Show pop-ups below to preview lighting.";
+            else if(actors.LocalPlayer==null)notice="Log in to preview portrait lighting.";
+            else{
+                // No draft, picture or broadcast path, even with /ci sharing enabled.
+                Add(new(Speaker,"Local preview",new Message("",mood,null,Angle:angle),true));
+                notice="Local lighting preview. Nothing sent.";
+            }
+        }
+        Same();if(ImGui.Button("Soft default"))next=new();
+        Same();if(ImGui.Button("Original lighting"))next=PortraitLighting.Original;
+        if(next!=current){prefs.Lighting=next;Changed();}
+    }
     void Options(){
-        Header("LIVE CUT-INS");
+        Header("LIVE CUT-INS");Same();ImGui.TextDisabled(BuildName);
         bool liveOn=prefs.Live;
         if(ImGui.Checkbox("Live character previews (experimental)",ref liveOn)){
             prefs.Live=liveOn;marquee.Clear();Changed();
         }
         ImGui.TextWrapped("Uses game portrait slots. A game update or another preview can interrupt rendering or cause instability. No screenshots or portrait files are shared.");
-        if(liveOn)ImGui.TextColored(Amber,live.Status);
+        if(!LivePortraits.Supported)ImGui.TextWrapped("This game tools build cannot render live portraits. Installed "+LivePortraits.ToolVersion+".");
+        else if(ActionButton(prefs.Live && prefs.Overlays?"Test cut-in locally":"Enable and test locally")){
+            if(!prefs.Live || !prefs.Overlays){prefs.Live=prefs.Overlays=true;Changed();}
+            RunPortraitCheck();
+        }
+        if(checkStatus.Length>0)ImGui.TextWrapped(checkStatus);
+        if(prefs.Live){ImGui.TextColored(Amber,live.Status);LightingOptions();}
         ImGui.Separator();Header("SHARING");
         bool snowOn=prefs.Snow,cues=prefs.Cues;
         if(ImGui.Checkbox("Snowcloak extension",ref snowOn)){prefs.Snow=snowOn;if(!snowOn)prefs.ShareCommands=false;Changed();}
@@ -154,22 +219,27 @@ public sealed partial class Plugin {
             bool direct=prefs.ShareCommands;
             if(ImGui.Checkbox("Broadcast /ci commands to all eligible Snowcloak pairs",ref direct)){prefs.ShareCommands=direct;Changed();}
         }
-        ImGui.TextWrapped("Commands are local by default. Use /ci9 5 for a silent side-view wink. Add a space and a line to speak.");
+        ImGui.TextWrapped("Type /ci9 5 in FFXIV chat for a silent side-view wink. Add a space and a line to speak. Use /pso2chat preview ci9 5 for a private test even when broadcasting is on.");
         if(ImGui.Checkbox("Receive visible chat cues from synced players",ref cues)){prefs.Cues=cues;Changed();}
         ImGui.TextWrapped("Copy a cue and paste it into party, tell or say. Everyone in that channel sees the text. Effects require PSO2 Chat, this option, and a nearby sender handled by a supported sync plugin.");
         for(int i=0;i<providerIds.Length;i++){ImGui.TextDisabled(providerIds[i]+"    /    "+providerStatus[i]);}
+        RelayOptions();
         ImGui.Separator();Header("RECENT PICTURES");
         bool cache=prefs.Remember;
         if(ImGui.Checkbox("Keep up to 24 recent pictures on this PC",ref cache)){prefs.Remember=cache;Changed();}
         Same();if(ImGui.Button("Clear recent")){if(selected!=null && recent.Contains(selected))selected=null;recent.Clear();Changed();}
         ImGui.TextDisabled("Saved pictures are separate. Switching this off keeps recent pictures in memory only.");
         ImGui.Separator();Header("DISPLAY");
+        bool launcher=prefs.ShowChatButton;
+        if(ImGui.Checkbox("Show PSO2 Chat button beside the chat log X",ref launcher)){prefs.ShowChatButton=launcher;Changed();}
+        if(launcher && !ChatButtonSupported)ImGui.TextDisabled("Chat button unavailable on this game build. Use /pso2chat.");
         bool fx=prefs.Overlays;
         float sc=prefs.Scale,dur=prefs.Duration,h=prefs.Height;
         if(ImGui.Checkbox("Show pop-ups",ref fx)){prefs.Overlays=fx;Changed();}
+        SpeechOptions();
         SymbolOptions();
         int max=prefs.Slots;
-        if(ImGui.SliderInt("Maximum simultaneous posts",ref max,1,8,"%d",ImGuiSliderFlags.AlwaysClamp)){prefs.Slots=Math.Clamp(max,1,8);Changed();}
+        if(ImGui.SliderInt("Maximum cut-ins per screen",ref max,1,8,"%d",ImGuiSliderFlags.AlwaysClamp)){prefs.Slots=Math.Clamp(max,1,8);Changed();}
         if(ImGui.SliderFloat("Scale",ref sc,.65f,1.6f,"%.2f",ImGuiSliderFlags.AlwaysClamp)){prefs.Scale=sc;Changed();}
         if(ImGui.SliderFloat("Vertical position",ref h,.03f,.85f,"%.2f",ImGuiSliderFlags.AlwaysClamp)){prefs.Height=h;Changed();}
         if(ImGui.SliderFloat("Seconds",ref dur,2,9,"%.1f",ImGuiSliderFlags.AlwaysClamp)){prefs.Duration=dur;Changed();}

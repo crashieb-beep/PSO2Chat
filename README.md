@@ -2,7 +2,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.3.0 preview · Dalamud API 15**
+**0.4.0 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -17,39 +17,66 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 [Release files and checksums](https://github.com/crashieb-beep/PSO2Chat/releases)
 
+## Updating from 0.3.0
+
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.0. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+
+Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
+
+## Speech bubbles
+
+Say, Yell, Shout and PSO2 Chat text appear beside the speaker. The pointer follows the mouth when the model provides a face pose. When a speaker is out of view, their message floats on a screen edge without a pointer. It can attach for the remaining time once a matching name and home world are visible. A speaker's next line replaces the previous one.
+
+Use **Sharing & display → Speech channels** to opt into party, alliance, PvP team, Free Company, Linkshell, cross-world Linkshell and Tell messages. Those channels start off for a new install. These native lines stay on your screen and out of plugin history and sharing. They can appear in streams or screenshots. Test with `/pso2chat bubble On my way!` to simulate a speaker coming into view after 1.5 seconds.
+
+## Chat button
+
+Click the round speech bubble beside the **X** below the FFXIV text field to open or close PSO2 Chat. It keeps your draft and last tab, follows the chat controls when you move or resize them and works even with pop-ups off. Hide it under **Sharing & display → Display**. If the chat controls are hidden, the layout is unsupported or there is no room beside the X, use `/pso2chat`.
+
 ## Symbol Art
 
-Choose a picture to post it on its own. When you select a picture, **Combine with cut-in for this post** starts unchecked. A combined post still puts the image in its own bubble. Saved pictures appear in the PSO2 Chat window. Received images appear in its session history, in a bubble that tracks the speaker and in a separate strip attached to the game log. Native FFXIV chat lines stay unchanged. If the speaker leaves view or the screen is crowded, some bubbles may be omitted.
+Type `/sa1` in normal FFXIV chat for a private preview of the first saved picture. Use `/sa2` for the second, through `/sa96`. The library and `/pso2chat list` show the current shortcuts. If another plugin owns a shortcut, use the displayed fallback, such as `/pso2chat sa 1`. A caption or a combined cut-in on a picture shortcut stays local even if automatic cut-in sharing is on.
 
-Adjust bubble height, turn off the chat strip or limit simultaneous posts in **Sharing & display**. Use **Clear** to clear session history, pop-ups and session mutes.
+Choose a picture to post it on its own. When you select a picture, **Combine with cut-in for this post** starts unchecked. A combined post still puts the image in its own bubble. Saved pictures appear in the PSO2 Chat window. Received images appear in its session history, in a bubble that tracks the speaker and in a separate strip attached to the game log. The strip leaves existing chat lines alone. If the speaker leaves view or the screen is crowded, some bubbles may be omitted.
+
+The Symbol Art pointer sits five scaled pixels above the projected head by default. The box follows the head during emotes when the game supplies a pose. If pose data is missing, the plugin estimates the position. Use **Gap above head** for tall accessories. You can also turn off the chat strip or limit simultaneous posts in **Sharing & display**. Use **Clear** to clear session history, pop-ups and session mutes.
+
+For pictures in the normal game chat log, turn on **Show Symbol Art inside FFXIV chat (experimental)**. Each new picture can add a local **[Symbol Art]** link and reserve four lines below it. Click the link to open a larger view. The image is drawn locally over its reserved space. FFXIV chat carries no image data. The feature is off by default and limited to the supported game build. Keep the side preview on as a fallback for wrapped, filtered or clipped lines and closely spaced posts. Old links stop working when the session resets or their pictures expire.
 
 ## Live cut-ins
 
-Open `/pso2chat settings` and select **Live character previews (experimental)**. Try `/ci2 1` locally. If a command is already in use, type `/pso2chat ci2 1`. To share commands automatically through Snowcloak, enable both Snowcloak sharing and the separate command broadcast option. Leave that option off while testing.
+Open `/pso2chat settings` and select **Live character previews (experimental)**. Type `/pso2chat preview ci2 1` into the normal FFXIV chat box for a private preview, even if automatic sharing is on. If a command is already in use, type `/pso2chat ci2 1`. To share commands automatically through Snowcloak, enable both Snowcloak sharing and the separate command broadcast option. Both the short and long forms of a direct cut-in command follow the broadcast option. The examples below use direct commands.
+
+Under **Sharing & display → Portrait lighting**, **Preview lighting** shows your character with the selected expression and angle. It ignores your draft and attached pictures and stays local even with broadcasting enabled. Drag the sliders during a cut-in to adjust lighting for everyone you see on this PC. **Fill light** controls the shadows and **Main light** controls the highlights. The two angles position the main light independently of the camera. **Soft default** uses fill 42, main 54, horizontal 0° and vertical −15°. **Original lighting** restores the earlier, brighter look. Each PC saves its own preferences.
 
 | Input | What appears |
 | --- | --- |
-| `/ci2` | Front-view smile with no caption |
+| `/ci2` | Default 12° inward smile with no caption |
 | `/ci9 5` | Side-view wink without a name or speech bubble |
 | `/ci2 3 Good run!` | Smile viewed from above, with the speaker's name and “Good run!” |
 | `/ci7 1 …` | A caption and a quiet expression without a talk animation |
 
-An angle must be a single digit from 1 to 5. For a caption, follow the angle with a space and your line. The five angles are front, three-quarter, above, below and side.
+An angle must be a single digit from 1 to 5. For a caption, follow the angle with a space and your line. The default is angle 1, a 12° inward turn. Angles 2 through 5 are three-quarter, above, below and side.
 
 ![Nine expression background designs](docs/Backdrops.png)
 
 The nine effects are original animations. Pairing is fixed by the command number. A local portrait uses the nearby speaker's visible appearance at the start of the post. The isolated portrait actor receives the expression and follows a separate camera. A short, medium or long mouth animation accompanies speech, except for the silent expression. No camera feed, world image, appearance data or portrait is sent to others. A recipient's own character mods and available preview slots can change how the result looks. Unresolved appearances may be skipped.
 
-The layout has up to eight positions. It waits for free portrait space and yields to game windows, transitions, PvP and group pose. Live rendering is limited to FFXIVClientStructs 7.58.1.9564. A missing preview never falls back to a screenshot. The implementation uses [CharaViewPortrait](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/CharaViewPortrait.cs) and [portrait camera tracking](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/Character/LookAtContainer.cs).
+Up to eight speakers can appear at once. New speakers take the first available position from left to right, then top to bottom. The top pair slopes inward, the middle two pairs are rectangular and the bottom pair slopes the other way. Speakers face inward. The portrait camera moves to the opposite side for the right column, so hairstyles, markings and equipment keep their original orientation. With no angle specified, the speaker turns 12° toward the center. The other views retain their selected tilt and distance. Speech appears on the inner side of each frame, so adding a caption keeps each row in place.
+
+A new cut-in from the same speaker refreshes their expression, angle and timer in place. When a speaker leaves, their slot opens for the next arrival. Standalone Symbol Art has its own queue and takes no portrait slots. A combined picture stays with its cut-in in the queue.
+
+The portrait renderer waits for free space and yields to game windows, transitions, PvP and group pose. Live rendering is limited to FFXIVClientStructs 7.58.1.9564. A missing preview never falls back to a screenshot. The implementation uses [CharaViewPortrait](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/CharaViewPortrait.cs) and [portrait camera tracking](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/Character/LookAtContainer.cs).
 
 ## Pick a way to share
 
-Both sharing switches start **off**. Choose the one that fits your group.
+All sharing routes start **off**. Choose the one that fits your group.
 
 | Mode | What it does | Who can see it |
 | --- | --- | --- |
 | Preview | Runs the overlay and adds a local entry | You |
 | Snowcloak extension | Sends a short line, a mood and an optional picture as one update | Eligible Snowcloak pairs, including eligible group pairs |
+| Self-hosted relay | Delivers an explicit post through your private server | Selected nearby members using the same server and an enabled sync |
 | Chat cue | Copies a short visible line to paste into party, tell or say | Everyone in that channel sees the line. Compatible clients can add a visual for a nearby synced sender. |
 
 ### Snowcloak
@@ -57,6 +84,12 @@ Both sharing switches start **off**. Choose the one that fits your group.
 Enable **Sharing & display → Snowcloak extension** on both clients. When Snowcloak asks, review **Read visible pair data**, **Transmit extension data** and **Receive extension data**. Once connected and granted, choose **Share with Snowcloak pairs** in Chat.
 
 Treat this as a broadcast. Never put secrets in a cut-in. Snowcloak shares latest state, so quick successive updates can replace one another. A successful local publish does not confirm receipt. The receiver checks the live object, pair identity, visibility, online state, pause state, timestamp and replay ID. The display window is 25 seconds from send time. Keep your clocks synchronized.
+
+### Self-hosted relay for PlayerSync and Lightless
+
+Only the host needs the [server and membership guide](relay/README.md). Register each character with their own token. In **Sharing & display → Self-hosted relay** select your sync handlers, enter the address and your own member token, then connect. Connection details stay out of your library. Reconnect after logout or plugin reload. The operator can see the contents and recipients. There is no public relay or automatic connection.
+
+**Share via relay**, `/pso2chat relay sa1` or `/pso2chat relay ci2 1 Hello` uses the recipients checked in the relay settings. Choose friends from the current list of nearby synced players. Selection lasts for the connection, including when a friend leaves view and returns. A post sends their selected names and home-world IDs to the operator even if they have no relay account. Unchecked players are left out. Both PCs must see and recognize one another. The recipient list controls outgoing posts. Incoming posts still require an enabled sync and matching visible speaker. Up to 32 matching players can be addressed at once. Keep posts three seconds apart. A queued post has no delivery confirmation. The relay carries the compact picture itself. Regular chat, private previews, shortcut pictures and Snowcloak broadcasts do not use it.
 
 ### Lightless, PlayerSync and compatible handlers
 
@@ -78,9 +111,23 @@ For pictures, choose **Library → Copy picture code** and give your friend the 
 | Command | Result |
 | --- | --- |
 | `/pso2chat` | Toggle the window |
+| `/pso2chat help` | Print help in the game chat box |
 | `/pso2chat preview` | Show the current draft locally |
+| `/pso2chat preview ci8 2` | Show a private three-quarter smile |
+| `/pso2chat list favorites` | Show favorite numbers and stable picture keys in chat |
+| `/pso2chat sa f1` | Preview the first favorite locally |
+| `/sa1` | Preview the first saved picture by itself |
+| `/sa1 Hello` | Preview the picture with a caption |
+| `/sa1 ci8 2 Hello` | Preview a saved picture and a captioned portrait together |
+| `/pso2chat share sa 1` | Send the first saved picture to eligible Snowcloak pairs when enabled |
+| `/pso2chat cue sa 1` | Print a cue locally for manual sharing |
+| `/pso2chat save r1` | Save the first recent picture |
+| `/pso2chat favorite 1` | Add the first saved picture to favorites |
+| `/pso2chat library` or `/pso2chat import` | Open the relevant page |
 | `/pso2chat settings` | Open sharing and display options |
 | `/pso2chat clear` | Clear recent entries, queued pop-ups and session mutes |
+
+Use a full picture key from `/pso2chat list` in a macro. Numbers change when you edit the library.
 
 The history holds at most 60 cards in memory. The session clears on logout or unload. The library stores preferences, favorites, saved pictures and the optional recent image cache locally. Portraits, file paths, editor history, handled addresses and pair IDs never go in outgoing artwork. Network updates carry bounded data and cannot execute commands or load remote textures. The local recipient can mute a speaker for the session or turn pop-ups off.
 
@@ -92,6 +139,7 @@ Use the .NET 10 SDK and the Dalamud API 15 development assemblies. The project u
 dotnet build PSO2Chat.csproj -c Release -o out
 dotnet run --project tests/ChatChecks.csproj -c Release
 dotnet run --project tests/Snow/SnowChecks.csproj -c Release
+dotnet run --project relay/checks/Checks.csproj -c Release
 ```
 
 The first check covers the 45 angle and expression combinations, silent and captioned commands, slot layout, camera geometry, the symbol format, cue lookup, size limits, malformed data, UTF-8, expiry and throttling. The second uses synthetic Snowcloak call gates. A successful offline check does not validate native rendering. For live validation use two consenting clients, test a cut-in and an uploaded picture, then repeat with the recipient opted out and the pair paused. Confirm the native cue remains readable and that no cut-in appears when the sender cannot be verified.

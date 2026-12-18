@@ -5,12 +5,14 @@ using System.Security.Cryptography;
 namespace SignalChat;
 
 // Only locally verified identities are attached to these records. No name is accepted on the wire.
-public record Message(string Text, int Mood, SymbolArt? Art, string Missing = "", int Angle=1);
+public record Message(string Text, int Mood, SymbolArt? Art, string Missing = "", int Angle=Protocol.DefaultAngle);
 public static class Protocol
 {
     static readonly string[] Legacy = ["Calm","Cheer","Focus","Shock","Worry","Wink","Fury"];
     public const int MaxText = 150;
     public const int Life = 25;
+    public const int DefaultAngle = 1;
+    public const int DefaultInwardDegrees = 12;
     static readonly UTF8Encoding Utf = new(false,true);
     public static string Clean(string? s) {
         if(string.IsNullOrEmpty(s))return "";
@@ -23,13 +25,13 @@ public static class Protocol
         return sb.ToString().Trim();
     }
     public static readonly string[] Poses=["Neutral","Smile","Angry","Sad","Suspicious","Eyes shut","Silent","Big smile","Wink"];
-    public static readonly string[] Angles=["Front","Three-quarter","Above","Below","Side"];
+    public static readonly string[] Angles=[$"Inward {DefaultInwardDegrees}°","Three-quarter","Above","Below","Side"];
     public static bool Command(string command,string args,out Message result){
         result=new("",-1,null);
         if(command.Length!=4||!command.StartsWith("/ci",StringComparison.OrdinalIgnoreCase)||
              command[3] is <'1' or >'9')return false;
         args=args.Trim();
-        int angle=1;
+        int angle=DefaultAngle;
         var tokens=args.Split(' ',2,StringSplitOptions.TrimEntries);
         if(tokens[0].Length>0 && tokens[0].All(char.IsAsciiDigit)){
             if(tokens[0].Length!=1 || tokens[0][0] is <'1' or >'5')return false;
@@ -63,7 +65,7 @@ public static class Protocol
           || !int.TryParse(x[3],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int mood)
           || (newer ? mood is <0 or >8 : mood is <-1 or >6)
           || x[4].Length>800 || x[5].Length>ArtCode.MaxCodeLength)return null;
-        int angle=1;
+        int angle=DefaultAngle;
         if(!newer)mood=Translate(mood);
         else if(x[6].Length!=1 || (angle=x[6][0]-'0') is <1 or >5)return null;
         try {
@@ -88,7 +90,7 @@ public static class Protocol
         int end=s.IndexOf(']');
         if(end<7||end>48 || (end+1<s.Length && s[end+1]!=' '))return null;
         string text=Clean(s[(end+1)..]);
-        int mood=-1,angle=1;SymbolArt? art=null;string missing="";
+        int mood=-1,angle=DefaultAngle;SymbolArt? art=null;string missing="";
         string[] parts=s[6..end].Split(' ');
         if(parts.Length>2)return null;
         foreach(string word in parts){
