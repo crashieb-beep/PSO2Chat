@@ -56,6 +56,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         public int Slots {get;set;}=8;
         public int PopupVolume {get;set;}=35;
         public bool PopupSounds {get;set;}=true;
+        public ChatClips EnabledClips {get;set;}=ChatClips.All;
         public bool ReplaceNative {get;set;}=true;
         public bool SpeechBubbles {get;set;}=true;
         public SpeechChannel Speech {get;set;}=SpeechChannel.Default;
@@ -238,9 +239,10 @@ public sealed partial class Plugin : IDalamudPlugin {
         SpeechPreview(cmd+" "+text);
         if((EnabledSpeech&SpeechChannel.Plugin)==0 || actors.LocalPlayer==null)CommandNote(notice);
     }
-    void PopupSound(int sound){
-        if(prefs.PopupSounds && prefs.Overlays && prefs.PopupVolume>0 && !game.GameUiHidden)
-            popupAudio.Play(sound,prefs.PopupVolume);
+    void PopupSound(int sound,bool preview=false){
+        if(prefs.PopupSounds && (prefs.Overlays || preview) && prefs.PopupVolume>0 &&
+           !game.GameUiHidden && PopupAudio.Enabled(sound,prefs.EnabledClips))
+            popupAudio.Play(sound,prefs.PopupVolume,preview);
     }
     void CutCommand(string cmd,string args){
         if(!Protocol.Command(cmd,args,out var item)){

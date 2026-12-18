@@ -185,15 +185,41 @@ public sealed partial class Plugin {
         notice="Private preview above your head. Nothing sent.";
     }
 
+    void ChatClipOption(string label,ChatClips flag,BubbleStyle style){
+        int sound=(int)style;
+        bool enabled=PopupAudio.Enabled(sound,prefs.EnabledClips);
+        if(ImGui.Checkbox(label,ref enabled)){
+            if(enabled)prefs.EnabledClips|=flag;
+            else{prefs.EnabledClips&=~flag;popupAudio.Stop(sound);}
+            Changed();
+        }
+        Same();
+        ImGui.BeginDisabled(!enabled || prefs.PopupVolume==0);
+        if(ImGui.SmallButton("Play##"+label))PopupSound(sound,true);
+        ImGui.EndDisabled();
+    }
+
     void SpeechOptions(){
         bool sounds=prefs.PopupSounds;
-        if(ImGui.Checkbox("Chat pop-up sounds",ref sounds)){prefs.PopupSounds=sounds;Changed();}
+        if(ImGui.Checkbox("Chat pop-up sounds",ref sounds)){
+            prefs.PopupSounds=sounds;
+            if(!sounds)popupAudio.Stop();
+            Changed();
+        }
         if(sounds){
             int volume=prefs.PopupVolume;
             ImGui.SetNextItemWidth(240);
             if(ImGui.SliderInt("Pop-up volume",ref volume,0,100,"%d%%",ImGuiSliderFlags.AlwaysClamp)){
-                prefs.PopupVolume=Math.Clamp(volume,0,100);Changed();
+                prefs.PopupVolume=Math.Clamp(volume,0,100);
+                if(prefs.PopupVolume==0)popupAudio.Stop();
+                Changed();
             }
+            ImGui.Indent();
+            ChatClipOption("Normal chat",ChatClips.Normal,BubbleStyle.Normal);
+            ChatClipOption("Emphasis (/toge)",ChatClips.Toge,BubbleStyle.Burst);
+            ChatClipOption("Thought (/moya)",ChatClips.Moya,BubbleStyle.Thought);
+            ImGui.TextDisabled("Play previews the sound on this PC only.");
+            ImGui.Unindent();
         }
         bool enabled=prefs.SpeechBubbles;
         if(ImGui.Checkbox("Speech bubbles for players",ref enabled)){

@@ -24,6 +24,7 @@ var art=ArtCode.Import(data,640,400);
 ChatInputChecks.Run(art);
 SpeechChecks.Run();
 NativeChecks.Run();
+PopupChecks.Run();
 {
     // The button must follow the actual X, including its optional 24-unit shift.
     int checks=0;

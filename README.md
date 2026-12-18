@@ -4,7 +4,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.5 preview · Dalamud API 15**
+**0.4.6 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -21,7 +21,7 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 ## Updating from 0.3.0
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.5. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.6. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
@@ -44,7 +44,9 @@ If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by you
 
 The full burst and cloud shapes follow both overhead speech and cut-in captions. Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
 
-In **Sharing & display**, adjust the pop-up volume or disable sounds. Five original tones cover regular speech, emphasis, thoughts, Symbol Art and cut-ins. Rapid arrivals share a short cooldown.
+Under **Sharing & display → Display**, turn **Chat pop-up sounds** on or off for all effects. With sounds on, adjust **Pop-up volume** or toggle **Normal chat**, **Emphasis (/toge)** and **Thought (/moya)** separately. Click **Play** beside an enabled sound to hear it locally without sending a message. These preferences stay on your PC.
+
+The three PSO2 clips are built into the plugin. They play once when a speech bubble appears, including for nearby speakers. Symbol Art and cut-ins keep their original tones when displayed without speech. Rapid arrivals share a short cooldown and only one sound plays at a time.
 
 **Replace matching FFXIV bubbles for you and other players** is on by default on the supported game tools build. This only affects what you see. A matching player bubble is skipped during the frames when the plugin shows the same line. There is no change to your saved FFXIV options, chat log or NPC dialogue. Ambiguous repeats, unmatched text or an unsupported layout can leave both visible. Use `/pso2chat status` to check the build and the counts of native draws and matches since loading. Counts refer to render frames, not the number of messages.
 
@@ -165,4 +167,4 @@ dotnet run --project relay/checks/Checks.csproj -c Release
 
 The first check covers the 45 angle and expression combinations, silent and captioned commands, slot layout, camera geometry, the symbol format, cue lookup, size limits, malformed data, UTF-8, expiry and throttling. The second uses synthetic Snowcloak call gates. A successful offline check does not validate native rendering. For live validation use two consenting clients, test a cut-in and an uploaded picture, then repeat with the recipient opted out and the pair paused. Confirm the native cue remains readable and that no cut-in appears when the sender cannot be verified.
 
-Independent fan project with original animated backgrounds. The distribution includes the win-x64 libwebp 1.6.0 runtime and [third-party notices](notices). No game assets or other plugins are bundled.
+Independent fan project with original animated backgrounds. The distribution includes the win-x64 libwebp 1.6.0 runtime and [third-party notices](notices). The three PSO2 chat effects are supplied fan-project audio clips from Phantasy Star Online 2 (© SEGA). No other plugins are bundled.

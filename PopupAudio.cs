@@ -1,52 +1,110 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace SignalChat;
 
-// One very short voice, opened only while a notification is playing. Gain is
-// applied to the generated PCM, never to the game session or the audio device.
+[Flags]
+internal enum ChatClips { Normal=1, Toge=2, Moya=4, All=Normal|Toge|Moya }
+
+// Use one voice for all notifications. A single worker owns the native handle
+// until playback ends or the next eligible sound replaces the current one.
 internal sealed class PopupAudio : IDisposable {
     const int Rate=48000, IntervalMs=325;
     const uint Mapper=uint.MaxValue;
     const int Done=1;
-    int disposed,playing;
+    sealed record Request(int Kind,int Volume,long Started);
+    readonly object gate=new();
+    volatile Request? current;
+    bool disposed,playing;
     long next;
 
-    public void Play(int kind,int volume=35){
-        if((uint)kind>4 || volume<=0 || !OperatingSystem.IsWindows() ||
-           Volatile.Read(ref disposed)!=0 || Environment.TickCount64<Interlocked.Read(ref next) ||
-           Interlocked.CompareExchange(ref playing,1,0)!=0)return;
-        long now=Environment.TickCount64;
-        if(Volatile.Read(ref disposed)!=0 || now<Interlocked.Read(ref next)){
-            Volatile.Write(ref playing,0);
-            return;
+    internal static bool Enabled(int kind,ChatClips clips)=>kind switch {
+        0=>(clips&ChatClips.Normal)!=0,
+        1=>(clips&ChatClips.Toge)!=0,
+        2=>(clips&ChatClips.Moya)!=0,
+        3 or 4=>true,
+        _=>false
+    };
+
+    public void Play(int kind,int volume=35,bool preview=false){
+        if((uint)kind>4 || volume<=0 || !OperatingSystem.IsWindows())return;
+        lock(gate){
+            long now=Environment.TickCount64;
+            if(disposed || (!preview && now<next))return;
+            next=now+IntervalMs;
+            current=new(kind,volume,now);
+            if(playing)return;
+            playing=true;
+            _=Task.Run(Run);
         }
-        Interlocked.Exchange(ref next,now+IntervalMs);
-        _=Task.Run(async ()=>{
+    }
+
+    async Task Run(){
+        while(true){
+            Request request;
+            lock(gate){
+                if(current is not {} item){playing=false;return;}
+                request=item;
+            }
             try{
-                if(Volatile.Read(ref disposed)==0 && Environment.TickCount64-now<IntervalMs)
-                    await Output(Synthesize(kind,volume)).ConfigureAwait(false);
+                if(Environment.TickCount64-request.Started<IntervalMs)
+                    await Output(Samples(request.Kind,request.Volume),request).ConfigureAwait(false);
             }catch(Exception){
                 // A missing or disconnected device must never interrupt chat.
             }finally{
-                Volatile.Write(ref playing,0);
+                lock(gate){
+                    if(ReferenceEquals(current,request))current=null;
+                }
             }
-        });
+        }
     }
 
-    // Disposal requests cancellation. The sole worker owns and closes the
-    // native stream, so teardown cannot race a write or block the UI thread.
-    public void Dispose()=>Interlocked.Exchange(ref disposed,1);
+    public void Stop(int kind=-1){
+        lock(gate){
+            if(kind<0 || current?.Kind==kind){current=null;next=0;}
+        }
+    }
 
-    internal static short[] Synthesize(int kind,int volume){
-        int ms=kind switch {0=>161,1=>214,2=>255,3=>231,4=>248,_=>0};
-        if(ms==0 || volume<=0)return Array.Empty<short>();
+    public void Dispose(){
+        lock(gate){disposed=true;current=null;}
+    }
+
+    static readonly Lazy<short[]>[] Clips=[
+        new(()=>ReadWave("normal")),new(()=>ReadWave("toge")),new(()=>ReadWave("moya"))
+    ];
+
+    // The three bundled WAVs are canonical 48 kHz signed mono PCM with a
+    // 44-byte header. No external files, MP3 decoder or device gain changes.
+    static short[] ReadWave(string name){
+        using var stream=typeof(PopupAudio).Assembly.GetManifestResourceStream($"SignalChat.Audio.{name}.wav")
+            ?? throw new InvalidDataException(name);
+        using var r=new BinaryReader(stream);
+        if(r.ReadUInt32()!=0x46464952 || r.ReadUInt32()!=stream.Length-8 ||
+           r.ReadUInt32()!=0x45564157 || r.ReadUInt32()!=0x20746d66 || r.ReadUInt32()!=16 ||
+           r.ReadUInt16()!=1 || r.ReadUInt16()!=1 || r.ReadUInt32()!=Rate ||
+           r.ReadUInt32()!=Rate*2 || r.ReadUInt16()!=2 || r.ReadUInt16()!=16 ||
+           r.ReadUInt32()!=0x61746164)throw new InvalidDataException(name);
+        int bytes=r.ReadInt32();
+        if(bytes<=0 || bytes>Rate*4 || (bytes&1)!=0 || bytes!=stream.Length-44)
+            throw new InvalidDataException(name);
+        var pcm=new short[bytes/2];
+        stream.ReadExactly(MemoryMarshal.AsBytes(pcm.AsSpan()));
+        return pcm;
+    }
+
+    internal static short[] Samples(int kind,int volume){
+        if(volume<=0 || (uint)kind>4)return [];
+        volume=Math.Min(100,volume);
+        if(kind<Clips.Length){
+            var clip=Clips[kind].Value;
+            var scaled=new short[clip.Length];
+            for(int i=0;i<clip.Length;i++)scaled[i]=(short)(clip[i]*volume/100);
+            return scaled;
+        }
+        int ms=kind==3?231:248;
         var samples=new short[ms*(Rate/1000)];
-        double gain=short.MaxValue*(Math.Min(volume,100)/100.0);
-        uint seed=0x9f27a251;
-        double air=0;
+        double gain=short.MaxValue*(volume/100.0);
 
         // Linear chirps use integrated frequency. Both ends of every note
         // have zero slope, including the very short attacks.
@@ -63,20 +121,6 @@ internal sealed class PopupAudio : IDisposable {
             double t=i*1000.0/Rate;
             double y;
             switch(kind){
-                case 0: // Two small rounded taps.
-                    y=.34*Note(t,0,62,682,794)+.37*Note(t,74,87,953,1025);
-                    break;
-                case 1: // A brisk upward sweep with a bright answering chime.
-                    y=.32*Note(t,0,153,382,1556,4,.20)+.15*Note(t,10,114,568,1730)
-                      +.36*Note(t,86,128,1318,1323,5,.13);
-                    break;
-                case 2: // A lightly brushed attack and a soft, falling cloud.
-                    seed=unchecked(seed*1664525u+1013904223u);
-                    air=.90*air+.10*(seed/2147483648.0-1);
-                    y=.30*Note(t,0,116,825,456,13,.025)+.22*Note(t,53,202,580,503,19,.015)
-                      +.11*Note(t,72,183,1169,998,18,.018)
-                      +.16*air*Math.Pow(Math.Sin(Math.PI*t/ms),2);
-                    break;
                 case 3: // Three clear, overlapping glass notes.
                     y=.28*Note(t,0,124,784,784)+.27*Note(t,44,132,988,990)
                       +.31*Note(t,89,142,1175,1173);
@@ -91,8 +135,8 @@ internal sealed class PopupAudio : IDisposable {
         return samples;
     }
 
-    async Task Output(short[] samples){
-        if(samples.Length==0 || Volatile.Read(ref disposed)!=0)return;
+    async Task Output(short[] samples,Request request){
+        if(samples.Length==0 || !ReferenceEquals(current,request))return;
         var format=new Format { Tag=1, Channels=1, SampleRate=Rate, ByteRate=Rate*2, Align=2, Bits=16 };
         // CALLBACK_NULL avoids callbacks into an unloaded plugin. Polling and
         // cancelling affect only this handle, never any other audio source.
@@ -101,7 +145,7 @@ internal sealed class PopupAudio : IDisposable {
         bool prepared=false,queued=false;
         uint headerSize=(uint)Marshal.SizeOf<Header>();
         try{
-            if(Volatile.Read(ref disposed)!=0)return;
+            if(!ReferenceEquals(current,request))return;
             int bytes=checked(samples.Length*2);
             block=Marshal.AllocHGlobal(checked((int)headerSize+bytes));
             var hdr=new Header{ Data=block+(int)headerSize, Length=(uint)bytes };
@@ -109,11 +153,11 @@ internal sealed class PopupAudio : IDisposable {
             Marshal.Copy(samples,0,hdr.Data,samples.Length);
             if(waveOutPrepareHeader(device,block,headerSize)!=0)return;
             prepared=true;
-            if(Volatile.Read(ref disposed)!=0 || waveOutWrite(device,block,headerSize)!=0)return;
+            if(!ReferenceEquals(current,request) || waveOutWrite(device,block,headerSize)!=0)return;
             queued=true;
             int flags=Marshal.OffsetOf<Header>(nameof(Header.Flags)).ToInt32();
             long deadline=Environment.TickCount64+samples.Length/(Rate/1000)+600;
-            while(Volatile.Read(ref disposed)==0 && Environment.TickCount64<deadline){
+            while(ReferenceEquals(current,request) && Environment.TickCount64<deadline){
                 if((Marshal.ReadInt32(block,flags)&Done)!=0){queued=false;break;}
                 await Task.Delay(12).ConfigureAwait(false);
             }
