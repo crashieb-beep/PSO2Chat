@@ -3,9 +3,9 @@
     "Author": "crashieb-beep",
     "Name": "PSO2 Chat",
     "InternalName": "PSO2Chat",
-    "AssemblyVersion": "0.4.6.0",
+    "AssemblyVersion": "0.4.7.0",
     "Punchline": "Chat with symbol art and expressive animated cut-ins.",
-    "Description": "Open /pso2chat for Symbol Art, speech bubbles and optional live character cut-ins. Try /toge Hello or /moya Hmm locally. Adjust sounds and native player bubble replacement in Sharing & display. Private channels and sharing are opt-in. Experimental live portraits can affect game stability.",
+    "Description": "Use /pso2chat for Symbol Art, bubbles and optional live character cut-ins. With text, /toge and /moya send to the current FFXIV channel. Try /pso2chat preview toge Hello privately. Choose bubble channels and sounds in Sharing & display. Experimental live portraits can affect game stability.",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/crashieb-beep/PSO2Chat",
@@ -14,14 +14,14 @@
       "Social",
       "Symbol Art"
     ],
-    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.6/PSO2Chat.zip",
-    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.6/PSO2Chat.zip",
-    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.6/PSO2Chat.zip",
+    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.7/PSO2Chat.zip",
+    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.7/PSO2Chat.zip",
+    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.7/PSO2Chat.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797635698,
-    "Changelog": "Normal chat, /toge and /moya now have their own PSO2 sound clips. In Sharing & display, use Chat pop-up sounds to mute all effects or toggle and preview each chat sound. The ARKS Star opens the plugin beside the chat log X.",
+    "LastUpdate": 1797636512,
+    "Changelog": "With text, /toge and /moya now POST to the selected FFXIV chat channel. Everyone there sees the tagged line. For a private test, use /pso2chat preview toge Hello or /pso2chat preview moya Hmm. Both players should update and enable the channel under Speech channels to see matching bubbles. No relay needed.",
     "IconUrl": "https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/v0.4.4/images/icon.png"
   }
 ]

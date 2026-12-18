@@ -7,10 +7,10 @@ internal static class NativeChecks {
         var matches=new NativeMatches();
         HashSet<string> muted=[];
         var feed=new SpeechFeed();
-        var text="/toge Go!";
         long start=8000,frame=120;
         var other=new SpeechSource("Other Player",56,false);
         var own=new SpeechSource("Player One",55,true);
+        foreach(var text in new[]{"/toge Go!","/moya Go!","[toge] Go!","[moya] Go!"})
         foreach(var who in new[]{own,other}){
             matches.Clear();feed.Lines.Clear();
             var id=matches.Observe(text,start);
@@ -34,6 +34,21 @@ internal static class NativeChecks {
             feed.Lines.Single().DrawFrame=frame;
             Check(!matches.Replaces(text,feed.Lines,SpeechChannel.All,muted,start+100,frame),"Never match synthetic posts");
         }
+        foreach(var cmd in new[]{"/toge","/moya"}){
+            Check(BalloonText.TryGameLine(cmd,"Hello!",out var gameLine,out _),"Game entry");
+            foreach(var who in new[]{own,other})
+            foreach(var ch in new[]{SpeechChannel.Nearby,SpeechChannel.Group,SpeechChannel.Company,SpeechChannel.Linkshell,SpeechChannel.Tell}){
+                var client=new SpeechFeed();
+                client.Add(new(who,SpeechFeed.Clean(gameLine),ch,"CHAT",start),8,4);
+                client.Trim(start+1,8,ch);
+                var seen=client.Lines.Single().Post;
+                Check(seen.From==who && seen.Text==gameLine && BalloonText.Parse(seen.Text)==
+                      new BalloonText(BalloonText.StyleFor(cmd),"Hello!"),"Sender and recipient see the same effect");
+                client.Trim(start+2,8,SpeechChannel.All&~ch);
+                Check(client.Lines.Count==0,"Opt-out still applies");
+            }
+        }
+        Console.WriteLine("Toge and Moya passed sender and recipient simulation across all five native channel groups.");
         var view=new ArtRect(Vector2.Zero,new(1280,720));
         List<ArtRect> blocked=[];
         Check(SpeechPlacement.Above(view,blocked,new(218,80),1,new(600,400),out var slot) &&

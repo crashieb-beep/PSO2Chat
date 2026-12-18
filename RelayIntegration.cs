@@ -30,7 +30,7 @@ public sealed partial class Plugin {
             relayKey="";
             return;
         }
-        ImGui.TextWrapped("Use a server you trust. Its operator can see recipients and post contents. You send only with Share via relay or /pso2chat relay. Regular game chat stays local.");
+        ImGui.TextWrapped("Use a server you trust. Its operator can see recipients and post contents. Only Share via relay or /pso2chat relay uses this server. Regular FFXIV chat is never forwarded to it.");
         if(actors.LocalPlayer is {} me)
             ImGui.TextUnformatted($"Register as {me.Name.TextValue}   /   Home world ID {me.HomeWorld.RowId}");
         ImGui.Checkbox("LightlessSync##relay",ref useLightless);

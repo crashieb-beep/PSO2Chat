@@ -249,9 +249,9 @@ public sealed partial class Plugin {
         Channel("Linkshells and cross-world linkshells",SpeechChannel.Linkshell);
         Channel("Incoming and outgoing Tells",SpeechChannel.Tell);
         Channel("PSO2 Chat text",SpeechChannel.Plugin);
-        ImGui.TextWrapped("/toge adds emphasis. /moya is a thought bubble. These previews stay on this PC.");
+        ImGui.TextWrapped("/toge and /moya with text post in your current FFXIV channel. Everyone in that channel can read the tagged line. The preview buttons below stay private.");
         if(ActionButton("Normal bubble"))SpeechPreview("");
-        Same();if(ImGui.Button("Emphasis"))StyleCommand("/toge","");
-        Same();if(ImGui.Button("Thought"))StyleCommand("/moya","");
+        Same();if(ImGui.Button("Emphasis"))SpeechPreview("/toge Here we go!");
+        Same();if(ImGui.Button("Thought"))SpeechPreview("/moya Thinking it over…");
     }
 }

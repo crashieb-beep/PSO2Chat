@@ -4,7 +4,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.6 preview · Dalamud API 15**
+**0.4.7 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -19,9 +19,11 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 [Release files and checksums](https://github.com/crashieb-beep/PSO2Chat/releases)
 
-## Updating from 0.3.0
+## Updating to 0.4.7
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.6. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+**Check your selected FFXIV channel before typing.** With text, `/toge` and `/moya` now post to that channel. Earlier builds treated those shortcuts as previews. For a private test, use `/pso2chat preview toge Hello` or `/pso2chat preview moya Hmm`. The buttons in Speech channels also stay private.
+
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.7. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
@@ -29,18 +31,22 @@ Type `/pso2chat test` and choose **Enable and test locally** if prompted. This r
 
 Your messages have priority above your head. If your head is off screen, your line stays near the top until you come back into view. Other players’ messages sit above them when space permits. Both centered and side bubbles point just above the top of the head, with room for ears. When a player posts speech and Symbol Art together, speech gets first choice of the head position. Off-screen speakers have a floating box without a pointer. A speaker’s next line replaces their last one.
 
-Say, Yell, Shout and PSO2 Chat text are enabled by default. Under **Sharing & display → Speech channels** you can also enable party, alliance, PvP team, Free Company, Linkshells, cross-world Linkshells and Tells. Native lines stay out of the chat history inside this plugin and out of sharing. Private messages may be visible in screenshots and streams.
+Say, Yell, Shout and PSO2 Chat text are enabled by default. Under **Sharing & display → Display → Speech channels** you can also enable party, alliance, PvP team, Free Company, Linkshells, cross-world Linkshells and Tells. PSO2 Chat never forwards native lines to a relay or sync service or saves them in its own history. Private messages may be visible in screenshots and streams.
 
 | Command | Result |
 | --- | --- |
 | `/pso2chat bubble On my way!` | Local preview of a regular bubble |
-| `/toge Let's go!` | Local preview in a full burst bubble |
-| `/moya Maybe tomorrow...` | Local preview in a thought cloud with two trailing ovals |
+| `/toge Let's go!` | Send an emphatic message in the current FFXIV channel |
+| `/moya Maybe tomorrow...` | Send a thought in the current FFXIV channel |
+| `/pso2chat preview toge Let's go!` | Preview a burst bubble privately |
+| `/pso2chat preview moya Hmm` | Preview a thought cloud privately |
 | `/pso2chat share toge Let's go!` | Send an emphatic message to eligible Snowcloak pairs |
 | `/pso2chat relay moya Hmm...` | Send a thought to the chosen synced recipients on your configured relay |
 | `/pso2chat preview ci2 1 /toge Great!` | Try a captioned cut-in privately |
 
-If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. A style prefix at the start of a regular received chat line also sets the bubble style on clients running this build. For example, if you send `/say /toge Let's go!` to nearby players, the prefix is still visible in the normal chat log. The plugin never sends an FFXIV line automatically.
+Everyone in the selected channel sees the message in their chat log, including the visible `[toge]` or `[moya]` tag. On updated clients the bubble shows the text without the tag and uses the matching shape and sound. Both players should enable **Show pop-ups**, **Speech bubbles for players** and the relevant speech channel. For Party chat, check **Party, Alliance and PvP team**. No sync service is required. Muted speakers and disabled channels stay filtered.
+
+If a shortcut is taken, use `/pso2chat toge` or `/pso2chat moya` followed by your message. Type directly into chat. Empty commands and in-game macros do not post these lines. Use one line of plain text without game placeholders. The UTF-8 limit is 500 bytes including the seven-byte tag and space. The game can still reject messages. Check the chat log to confirm the post. You can also type `[toge] Hello` or `[moya] Hmm` as ordinary FFXIV text, including on builds where the native shortcut is unavailable.
 
 The full burst and cloud shapes follow both overhead speech and cut-in captions. Bubbles wrap long words and resize to fit the message. Plugin posts allow 150 characters including any style prefix. A picture caption is also limited to 255 UTF-8 bytes for sharing. Ordinary FFXIV messages use a separate display path.
 
@@ -93,10 +99,11 @@ The portrait renderer waits for free space and yields to game windows, transitio
 
 ## Pick a way to share
 
-All sharing routes start **off**. Choose the one that fits your group.
+The optional sync and relay integrations start **off**. Sending styled text in FFXIV chat works independently.
 
 | Mode | What it does | Who can see it |
 | --- | --- | --- |
+| FFXIV chat | Type `/toge` or `/moya` followed by text | Anyone in the selected channel sees the tagged message. Updated clients with that channel enabled also show the bubble. |
 | Preview | Runs the overlay and adds a local entry | You |
 | Snowcloak extension | Sends a short line, a mood and an optional picture as one update | Eligible Snowcloak pairs, including eligible group pairs |
 | Self-hosted relay | Delivers an explicit post through your private server | Selected nearby members using the same server and an enabled sync |
@@ -116,7 +123,7 @@ Only the host needs the [server and membership guide](relay/README.md). Register
 
 ### Lightless, PlayerSync and compatible handlers
 
-On the receiver, enable **Receive visible chat cues from synced players**. Check the provider status in the same tab. On the sender, choose **Copy chat cue**, paste into party, tell or say, review the audience and send it yourself. For example, `[PSO2 ci8.1] Good run!` requests a smiling portrait on a compatible receiver with live cut-ins enabled. The plugin never sends native chat automatically or hides the line.
+On the receiver, enable **Receive visible chat cues from synced players**. Check the provider status in the same tab. On the sender, choose **Copy chat cue**, paste into party, tell or say, review the audience and send it yourself. For example, `[PSO2 ci8.1] Good run!` requests a smiling portrait on a compatible receiver with live cut-ins enabled. Copying a cue never posts it or hides the line.
 
 This route uses the providers' handled-object lists to recognize nearby players. It requires a matching player name and home world in the original chat payload and a local object handled by LightlessSync, PlayerSync, MareSynchronos or Snowcloak. A handled object is not proof of a direct friendship. A missing provider, unresolved sender, distant party member or blocked chat line can prevent display. The route does not use private messages through those providers.
 

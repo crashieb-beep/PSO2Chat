@@ -1,8 +1,50 @@
+using FFXIVClientStructs.FFXIV.Client.System.String;
+using FFXIVClientStructs.FFXIV.Client.UI;
+
 namespace SignalChat;
 
 public sealed partial class Plugin {
-    // IChatGui prints locally. Only an explicit "share" post can reach Send here.
+    // Keep diagnostics private. Only an explicit style command enters the game chat box.
     void CommandNote(string text)=>chat.Print(text,"PSO2 Chat");
+
+    // Let FFXIV route this one line now. Don't queue, retry, echo, forward to
+    // sync plugins or synthesize a bubble. OnChat handles the actual game line.
+    unsafe void StyleCommand(string cmd,string args){
+        try{
+            if(!BalloonText.TryGameLine(cmd,args,out var line,out var error)){
+                CommandNote(error+" Use /pso2chat preview toge Hello for a private test.");
+                return;
+            }
+            if(!ChatButtonSupported || framework.IsFrameworkUnloading || !framework.IsInFrameworkUpdateThread ||
+               actors.LocalPlayer==null){
+                CommandNote("Game chat is unavailable. Nothing sent.");
+                return;
+            }
+            var ui=UIModule.Instance();
+            var shell=ui==null?null:ui->GetRaptureShellModule();
+            // Also check the long forms, since /pso2chat supports other macros.
+            if(shell==null || shell->MacroCurrentLine!=0){
+                CommandNote("Type the command directly in the FFXIV chat box. Nothing sent.");
+                return;
+            }
+            const AllowedEntities plain=AllowedEntities.UppercaseLetters | AllowedEntities.LowercaseLetters |
+                AllowedEntities.Numbers | AllowedEntities.SpecialCharacters | AllowedEntities.OtherCharacters |
+                AllowedEntities.CJK;
+            var message=new Utf8String(line);
+            try{
+                message.SanitizeString(plain);
+                if(!string.Equals(message.ToString(),line,StringComparison.Ordinal)){
+                    CommandNote("FFXIV would change that text. Nothing sent.");
+                    return;
+                }
+                ui->ProcessChatBoxEntry(&message,0,false);
+            }finally{message.Dtor();}
+        }catch(Exception){
+            // Don't let a dispatch failure expose command arguments in host logs.
+            try{CommandNote("Couldn't confirm the post. Check your chat log before trying again.");}
+            catch(Exception){ /* Host chat is unavailable. Never retry. */ }
+        }
+    }
 
     void SymbolCommand(string command,string args)=>HandleChatCommand($"{command} {args}");
 
@@ -48,6 +90,9 @@ public sealed partial class Plugin {
         var input=new ChatInput(shelf,recent,favorites);
         switch(verb){
             case "toge" or "moya":
+                if(args.Any(char.IsControl) || args.IndexOfAny(['\u2028','\u2029'])>=0){
+                    CommandNote("Use a single line of plain text. Nothing sent.");break;
+                }
                 StyleCommand("/"+verb,rest);break;
             case "test" when rest=="":
                 RunPortraitCheck();break;
@@ -65,7 +110,8 @@ public sealed partial class Plugin {
             case "bubble":
                 SpeechPreview(rest);CommandNote(notice);break;
             case "help" or "?":
-                CommandNote("/toge Hello for emphasis • /moya Hello for thoughts. Use /pso2chat share toge Hello to broadcast via Snowcloak.");
+                CommandNote("/toge Hello and /moya Hmm send a visible tagged line in your current FFXIV channel. Check the destination first.");
+                CommandNote("Private tests • /pso2chat preview toge Hello or /pso2chat preview moya Hmm. Enable the channel under Speech channels for shared bubbles.");
                 CommandNote("/pso2chat test runs a private cut-in. /pso2chat status shows your build and preview status.");
                 CommandNote("/pso2chat relay sa1 or /pso2chat relay ci2 1 sends through your connected self-hosted relay.");
                 CommandNote("/pso2chat bubble Hello • test a private bubble above your head.");

@@ -89,8 +89,8 @@ public sealed partial class Plugin : IDalamudPlugin {
         if(commands.AddHandler(Cmd,new CommandInfo(OnCommand){HelpMessage="Open PSO2 Chat. Use /pso2chat help for commands or /pso2chat preview ci2 1 to test locally."}))aliases.Add(Cmd);
         else log.Warning("Another plugin owns /pso2chat. Use the plugin settings button to open PSO2 Chat.");
         foreach(string alias in new[]{"/toge","/moya"}){
-            var info=new CommandInfo(StyleCommand){HelpMessage=alias=="/moya"?
-                "PSO2 Chat • preview a thought bubble locally.":"PSO2 Chat • preview an emphatic bubble locally."};
+            var info=new CommandInfo(StyleCommand){AllowedInMacros=false,HelpMessage=alias=="/moya"?
+                "PSO2 Chat • send a thought in your current FFXIV chat channel.":"PSO2 Chat • send emphasis in your current FFXIV chat channel."};
             if(!commands.Commands.ContainsKey(alias) && commands.AddHandler(alias,info))aliases.Add(alias);
         }
         for(int i=1;i<=9;i++){
@@ -233,11 +233,6 @@ public sealed partial class Plugin : IDalamudPlugin {
         if(m.Mood>=0 && !prefs.Live){notice="Turn on live cut-ins under Sharing & display first.";open=true;tab=3;return false;}
         if(m.Mood<0 && m.Text==""&&m.Art==null){notice="Add text, a picture or a cut-in.";return false;}
         return true;
-    }
-    void StyleCommand(string cmd,string args){
-        string text=string.IsNullOrWhiteSpace(args)?(cmd=="/moya"?"Thinking it over…":"Here we go!"):args.Trim();
-        SpeechPreview(cmd+" "+text);
-        if((EnabledSpeech&SpeechChannel.Plugin)==0 || actors.LocalPlayer==null)CommandNote(notice);
     }
     void PopupSound(int sound,bool preview=false){
         if(prefs.PopupSounds && (prefs.Overlays || preview) && prefs.PopupVolume>0 &&

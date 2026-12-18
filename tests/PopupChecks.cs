@@ -3,12 +3,14 @@ using SignalChat;
 internal static class PopupChecks {
     public static void Run(){
         string[] lines=["Hello","/toge Hello","/moya Hello"];
+        string[] native=["Hello","[toge] Hello","[moya] Hello"];
         int[] lengths=[12480,74208,45360];
         ChatClips[] flags=[ChatClips.Normal,ChatClips.Toge,ChatClips.Moya];
         for(int mask=0;mask<=7;mask++){
             for(int style=0;style<lines.Length;style++){
                 int kind=(int)BalloonText.Parse(lines[style]).Style;
-                if(kind!=style || PopupAudio.Enabled(kind,(ChatClips)mask)!=(((ChatClips)mask&flags[style])!=0))
+                if(BalloonText.Parse(native[style])!=BalloonText.Parse(lines[style]) ||
+                   kind!=style || PopupAudio.Enabled(kind,(ChatClips)mask)!=(((ChatClips)mask&flags[style])!=0))
                     throw new Exception("Incorrect sound switch routing");
             }
             if(!PopupAudio.Enabled(3,(ChatClips)mask) || !PopupAudio.Enabled(4,(ChatClips)mask))

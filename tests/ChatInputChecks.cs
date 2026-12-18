@@ -9,6 +9,7 @@ internal static class ChatInputChecks {
                 error.Length>0,"Invalid post must stay local: "+line);
         }
         foreach(string token in new[]{"/toges","/moya!","/moyashi","/t\u043Ege","//toge","//moya"}){
+            Check(!BalloonText.TryGameLine(token,"Hello",out var none,out _) && none=="","No game post for "+token);
             string line=token+" Hello";
             Check(BalloonText.Parse(line)==new BalloonText(BubbleStyle.Normal,line),"Literal lookalike "+token);
             Reject(input,"share "+line);
@@ -16,6 +17,20 @@ internal static class ChatInputChecks {
         }
         const string body="share sa2  /ci1 2 Cafe\u0301 🦊";
         foreach(var (token,style) in new[]{("/toge",BubbleStyle.Burst),("/moya",BubbleStyle.Thought)}){
+            string tag="["+token[1..]+"]";
+            foreach(string message in new[]{body,"Hello!","/tell Someone Else@World no","空に光る星","<3",new string('a',493),new string('猫',164)+"!"}){
+                Check(BalloonText.TryGameLine(token," "+message+" ",out string sent,out string error) &&
+                      error=="" && sent==tag+" "+message && !sent.StartsWith('/'),"One plain line "+token);
+                Check(BalloonText.Parse(sent)==new BalloonText(style,message),"Chat log to bubble "+token);
+            }
+            foreach(string invalid in new[]{"","  ","go\n/moya Hi","go\r","<t>","<se.1>","a\0b","x\u0002a\u0003","\uE002","\uD800",
+                                             "ab\u2028cd","abc\u202Erun","foo\u2029bar",new string('a',494),new string('猫',165)}){
+                Check(!BalloonText.TryGameLine(token,invalid,out string sent,out string error) &&
+                      error!="" && sent=="","No partial or unsafe game post "+token);
+            }
+            foreach(string literalTag in new[]{tag,tag+"   ",tag+"x Hello","text "+tag+" Hello",tag.ToUpperInvariant()+" Hello"}){
+                Check(BalloonText.Parse(literalTag)==new BalloonText(BubbleStyle.Normal,literalTag),"Exact chat marker "+token);
+            }
             var expected=new Message(token+" "+body,-1,null);
             var display=new BalloonText(style,body);
             Check(BalloonText.Parse(token.ToUpperInvariant()+"   "+body)==display,"Style prefix only "+token);
