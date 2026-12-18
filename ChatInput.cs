@@ -25,6 +25,23 @@ internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<Sym
             return ("sa",tail.Length==0?token[2..]:$"{token[2..]} {tail}");
         return (word,tail);
     }
+    // The shell stores a signed index. Idle is -1 and a macro starts at line 0.
+    // Both /toge and /pso2chat toge (and both Moya forms) pass this gate.
+    public static bool TryStylePost(string command,string args,int? macroLine,out string line,out string error){
+        line="";
+        if(macroLine is null){
+            error="FFXIV chat is unavailable. Nothing sent.";
+            return false;
+        }
+        if(macroLine>=0){
+            error="A game macro is running. Wait for it to finish before posting. Nothing sent.";
+            return false;
+        }
+        if(BalloonText.TryGameLine(command,args,out line,out error))return true;
+        error+=" Use /pso2chat preview toge Hello for a private test.";
+        return false;
+    }
+
     public SymbolArt? Find(string id){
         if(id.Length==16 && id.All(char.IsAsciiHexDigit))
             return saved.Concat(recent).FirstOrDefault(a=>a.Key.Equals(id,StringComparison.OrdinalIgnoreCase));

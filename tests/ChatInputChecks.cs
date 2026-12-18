@@ -3,6 +3,27 @@ namespace SignalChat;
 internal static class ChatInputChecks {
     static void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);}
 
+    static void CheckStylePosts(){
+        foreach(var cmd in new[]{"/toge","/moya"}){
+            var (verb,body)=ChatInput.SplitCommand(cmd[1..]+" Hello!");
+            foreach(var (command,args) in new[]{(cmd,"Hello!"),("/"+verb,body)}){
+                Check(ChatInput.TryStylePost(command,args,-1,out var line,out var error) &&
+                    line=="["+verb+"] Hello!" && error.Length==0,"Typed style at idle "+command);
+                foreach(int index in Enumerable.Range(0,15)){
+                    Check(!ChatInput.TryStylePost(command,args,index,out line,out error) &&
+                        line.Length==0 && error.Contains("macro"),"No post on macro line "+index);
+                }
+                Check(!ChatInput.TryStylePost(command,args,null,out line,out error) &&
+                    line.Length==0 && error.Contains("unavailable"),"Missing shell has its own diagnostic");
+                Check(!ChatInput.TryStylePost(command,"   ",-1,out line,out error) &&
+                    line.Length==0 && error.Contains("preview"),"Empty style never posts");
+                Check(!ChatInput.TryStylePost(command,"a\n/say b",-1,out line,out error) &&
+                    line.Length==0,"No multiline style post");
+            }
+        }
+        Console.WriteLine("Typed Toge and Moya passed at idle. Macro lines 0-14, unavailable chat and invalid input stayed private.");
+    }
+
     static void CheckStyles(ChatInput input,SymbolArt art){
         static void Reject(ChatInput input,string line){
             Check(input.Post(line,out var delivery,out var error)==null && delivery==ChatInput.Delivery.Local &&
@@ -67,6 +88,7 @@ internal static class ChatInputChecks {
         var other=new SymbolArt([1,2],1,1);
         var cached=new SymbolArt([3,4],1,1);
         var input=new ChatInput([other,art],[cached],new HashSet<string>{art.Key});
+        CheckStylePosts();
         CheckStyles(input,other);
         Check(input.Find("1")==other && input.Find("2")==art && input.Find("f1")==art &&
             input.Find("R1")==cached && input.Find(art.Key.ToLowerInvariant())==art,"Picture selectors");

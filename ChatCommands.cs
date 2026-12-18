@@ -11,10 +11,6 @@ public sealed partial class Plugin {
     // sync plugins or synthesize a bubble. OnChat handles the actual game line.
     unsafe void StyleCommand(string cmd,string args){
         try{
-            if(!BalloonText.TryGameLine(cmd,args,out var line,out var error)){
-                CommandNote(error+" Use /pso2chat preview toge Hello for a private test.");
-                return;
-            }
             if(!ChatButtonSupported || framework.IsFrameworkUnloading || !framework.IsInFrameworkUpdateThread ||
                actors.LocalPlayer==null){
                 CommandNote("Game chat is unavailable. Nothing sent.");
@@ -22,9 +18,9 @@ public sealed partial class Plugin {
             }
             var ui=UIModule.Instance();
             var shell=ui==null?null:ui->GetRaptureShellModule();
-            // Also check the long forms, since /pso2chat supports other macros.
-            if(shell==null || shell->MacroCurrentLine!=0){
-                CommandNote("Type the command directly in the FFXIV chat box. Nothing sent.");
+            int? macroLine=shell==null?null:shell->MacroCurrentLine;
+            if(!ChatInput.TryStylePost(cmd,args,macroLine,out var line,out var error)){
+                CommandNote(error);
                 return;
             }
             const AllowedEntities plain=AllowedEntities.UppercaseLetters | AllowedEntities.LowercaseLetters |

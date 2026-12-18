@@ -3,7 +3,7 @@
     "Author": "crashieb-beep",
     "Name": "PSO2 Chat",
     "InternalName": "PSO2Chat",
-    "AssemblyVersion": "0.4.8.0",
+    "AssemblyVersion": "0.4.9.0",
     "Punchline": "Chat with symbol art and expressive animated cut-ins.",
     "Description": "Use /pso2chat for Symbol Art, bubbles and optional live character cut-ins. With text, /toge and /moya send to the current FFXIV channel. Try /pso2chat preview toge Hello privately. Choose bubble channels and sounds in Sharing & display. Experimental live portraits can affect game stability.",
     "ApplicableVersion": "any",
@@ -14,14 +14,14 @@
       "Social",
       "Symbol Art"
     ],
-    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.8/PSO2Chat.zip",
-    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.8/PSO2Chat.zip",
-    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.8/PSO2Chat.zip",
+    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.9/PSO2Chat.zip",
+    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.9/PSO2Chat.zip",
+    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.4.9/PSO2Chat.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797636746,
-    "Changelog": "PSO2 Chat sounds play only when FFXIV is in focus. Switching away stops the current effect. Background chat stays silent when you return. Since 0.4.7, /toge and /moya with text post to the current FFXIV channel with a visible tag. Use /pso2chat preview toge Hello to test privately. Both players should enable the relevant speech channel.",
+    "LastUpdate": 1797637374,
+    "Changelog": "Fixed an incorrect macro check that prevented typed /toge and /moya messages from reaching FFXIV chat. With text, both commands post a visible tagged line in the current channel. Wait for active macros to finish before posting. For a private test, use /pso2chat preview toge Hello. Enable your channel under Speech channels for styled bubbles.",
     "IconUrl": "https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/v0.4.4/images/icon.png"
   }
 ]
