@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs;../WebPicture.cs;../ArtCode.cs;../Protocol.cs;../ImageInput.cs"/>
+    <PackageDownload Include="PhotoSauce.NativeCodecs.Libwebp" Version="[1.6.0-preview1]" Condition="'$(WebPDir)'==''" />
+    <None Include="$(NuGetPackageRoot)/photosauce.nativecodecs.libwebp/1.6.0-preview1\runtimes\win-x64\native\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'==''" />
+    <None Include="$(WebPDir)\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'!=''" />
+  </ItemGroup>
+</Project>

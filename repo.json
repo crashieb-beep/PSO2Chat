@@ -1,0 +1,26 @@
+[
+  {
+    "Author": "crashieb-beep",
+    "Name": "PSO2 Chat",
+    "InternalName": "PSO2Chat",
+    "AssemblyVersion": "0.2.0.0",
+    "Punchline": "Chat with symbol art and expressive animated cut-ins.",
+    "Description": "Import pictures, build a library and share symbol art with animated cut-ins. Open /pso2chat. Optional Snowcloak sharing and visible chat cues for synced players. All sharing starts off.",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/crashieb-beep/PSO2Chat",
+    "Tags": [
+      "Chat",
+      "Social",
+      "Symbol Art"
+    ],
+    "DownloadLinkInstall": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.2.0/PSO2Chat.zip",
+    "DownloadLinkUpdate": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.2.0/PSO2Chat.zip",
+    "DownloadLinkTesting": "https://github.com/crashieb-beep/PSO2Chat/releases/download/v0.2.0/PSO2Chat.zip",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "LastUpdate": 1797618555,
+    "Changelog": "Picture-only symbol art. PNG and JPEG import, favorites, a bounded recent cache, animated cut-ins and optional sharing."
+  }
+]

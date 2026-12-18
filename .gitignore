@@ -1,0 +1,11 @@
+/out/
+/bin/
+/obj/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.log
+*.zip
+*.pdb
+*.dll
