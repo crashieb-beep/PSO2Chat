@@ -40,13 +40,13 @@ public static class ArtCode {
             int h=Math.Max(1,(int)Math.Round((double)height*side/longest));
             var pixels=Resize(rgba,width,height,w,h);
             var fit=WebPicture.Encode(pixels,w,h,67);
-            if(fit.Length is >0 and <=MaxBytes){
+            if(fit.Length>0 && fit.Length<=MaxBytes){
                 int q=67;
                 foreach(int b in new[]{94,87,81,75,70}){
                     var better=WebPicture.Encode(pixels,w,h,b);
-                    if(better.Length is >0 and <=MaxBytes){fit=better;q=b;break;}
+                    if(better.Length>0 && better.Length<=MaxBytes){fit=better;q=b;break;}
                 }
-                
+
                 var decoded=WebPicture.Decode(fit);
                 if(decoded.Width!=w||decoded.Height!=h)throw new InvalidDataException("Image verification failed.");
                 return new(fit,w,h,q);
@@ -57,7 +57,7 @@ public static class ArtCode {
         throw new InvalidDataException("Too detailed to share clearly. Try a tighter crop or simpler background.");
     }
     // Area sampling with premultiplied color keeps translucent edges free of dark halos.
-    static byte[] Resize(byte[] source,int sw,int sh,int dw,int dh){
+    internal static byte[] Resize(byte[] source,int sw,int sh,int dw,int dh){
         if(sw==dw && sh==dh)return source;
         var target=new byte[dw*dh*4];
         double sx=(double)sw/dw,sy=(double)sh/dh;
@@ -79,4 +79,3 @@ public static class ArtCode {
         return target;
     }
 }
-

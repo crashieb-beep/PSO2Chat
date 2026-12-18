@@ -45,23 +45,28 @@ public sealed partial class Plugin {
         }
         dialog.Draw();
     }
-    void Paint(SymbolArt a,Vector2 p,Vector2 box,float opacity=1f){
-        if(!images.TryGetValue(a.Key,out var entry)){
+    ImTextureID Texture(SymbolArt a){
+        string cacheKey=a.Key;
+        if(!images.TryGetValue(cacheKey,out var entry)){
             if(images.Count>=32){
                 var oldest=images.MinBy(t=>t.Value.Used);
-                if(oldest.Value.Used>=Environment.TickCount64-32)return;
+                if(oldest.Value.Used>=Environment.TickCount64-32)return default;
                 oldest.Value.Texture.Dispose();images.Remove(oldest.Key);
             }
             try{
                 var img=WebPicture.Decode(a.Bytes);
                 entry=(textures.CreateFromRaw(RawImageSpecification.Rgba32(img.Width,img.Height),img.Rgba,"PSO2 Chat picture"),0);
-            }catch{return;}
+            }catch{return default;}
         }
-        images[a.Key]=(entry.Texture,Environment.TickCount64);
+        images[cacheKey]=(entry.Texture,Environment.TickCount64);
+        return entry.Texture.Handle;
+    }
+    void Paint(SymbolArt a,Vector2 p,Vector2 box,float opacity=1f){
+        var handle=Texture(a);if(handle.Handle==0)return;
         var sz=new Vector2(a.Width,a.Height)*Math.Min(box.X/a.Width,box.Y/a.Height);
         Vector2 tl=p+(box-sz)*.5f;
         uint ink=0xffffffu|((uint)(255f*Math.Clamp(opacity,0,1))<<24);
-        ImGui.GetWindowDrawList().AddImage(entry.Texture.Handle,tl,tl+sz,Vector2.Zero,Vector2.One,ink);
+        ImGui.GetWindowDrawList().AddImage(handle,tl,tl+sz,Vector2.Zero,Vector2.One,ink);
     }
     void Thumb(SymbolArt pic,Vector2 sz){
         if(ImGui.IsRectVisible(sz)){
@@ -83,7 +88,7 @@ public sealed partial class Plugin {
             if(protect||shelf.Count>=96){notice="Cannot save. Check library capacity.";return false;}
             stored=a;recent.RemoveAll(x=>x.Key==a.Key);shelf.Insert(0,a);
         }
-        selected=stored;
+
         if(pin)favorites.Add(stored.Key);
         Changed();notice=pin?"Saved to favorites.":"Added to saved pictures.";return true;
     }
@@ -120,7 +125,7 @@ public sealed partial class Plugin {
         foreach(var a in list.Skip(page*8).Take(8)){
             ImGui.PushID(a.Key);ImGui.Separator();Thumb(a,new(190,104));Same();ImGui.BeginGroup();
             Header(a.Name);Same();ImGui.TextDisabled($"{a.Width} × {a.Height}    {a.Bytes.Length:N0} B    {a.Key}");
-            if(ActionButton("Use in chat")){selected=a;tab=0;}
+            if(ActionButton("Use symbol")){Pick(a);tab=0;}
             Same();if(ImGui.Button("Preview"))Add(new(Speaker,"Local preview",new("",-1,a),true));
             Same();QuickPost(a);
             if(viewMode==2){if(ImGui.Button("Save & favorite"))Store(a);}
@@ -133,7 +138,7 @@ public sealed partial class Plugin {
                 if(confirm!=a.Key)confirm=a.Key;
                 else{
                     shelf.Remove(a);recent.Remove(a);favorites.Remove(a.Key);
-                    if(selected?.Key==a.Key)selected=null;
+                    if(selected?.Key==a.Key)Pick(null);
                     confirm=null;Changed();
                 }
             }
@@ -163,4 +168,3 @@ public sealed partial class Plugin {
         }
     }
 }
-

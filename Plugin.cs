@@ -21,14 +21,17 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly IObjectTable actors;
     readonly ICommandManager commands;
     readonly IChatGui chat;
+    readonly IGameGui game;
     readonly ITextureProvider textures;
     readonly IPluginLog log;
     readonly SnowBridge snow;
-    readonly string file, portrait;
+    readonly List<string> aliases=[];
+    readonly LivePortraits live;
+    readonly string file;
     readonly Throttle throttle=new();
     readonly ConcurrentQueue<(string name,uint world,string line)> pending=new();
     readonly List<Card> feed=[];
-    readonly Queue<Card> upcoming=new();
+    readonly Marquee<Card> marquee=new();
     readonly List<SymbolArt> shelf=[];
     readonly List<SymbolArt> recent=[];
     IEnumerable<SymbolArt> AllImages()=>shelf.Concat(recent);
@@ -36,7 +39,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly HashSet<string> favorites=new();
     readonly string[] providerIds=["LightlessSync","PlayerSync","MareSynchronos","Snowcloak"];
     readonly string[] providerStatus=["Waiting","Waiting","Waiting","Waiting"];
-    readonly record struct Card(string Speaker, string Path, Message Item, bool Own);
+    readonly record struct Card(string Speaker, string Path, Message Item, bool Own, ulong ObjectId=0,uint World=0);
     class Prefs {
         public List<string> Art {get;set;}=[];
         public List<string> Recent {get;set;}=[];
@@ -48,25 +51,35 @@ public sealed partial class Plugin : IDalamudPlugin {
         public float Scale {get;set;}=1;
         public float Duration {get;set;}=4.5f;
         public float Height {get;set;}=.19f;
-        public bool Portrait {get;set;}
+        public int Slots {get;set;}=8;
+        public bool SymbolBubbles {get;set;}=true;
+        public bool SymbolDock {get;set;}=true;
+        public float SymbolHeight {get;set;}=2.1f;
+        public bool Live {get;set;}
+        public bool ShareCommands {get;set;}
     }
     bool open,scroll,wasLogged,dirty,protect;
-    int tab,mood=1;
+    int tab,mood=0,angle=1;
+    bool useCut,combine;
     SymbolArt? selected;
-    long nextStatus,saveAt,shownAt;
+    long nextStatus,saveAt;
     string notice="Local preview is ready.",draft="",import="";
-    Card? showing;
+
 
     Prefs prefs=new();
-    public Plugin(IDalamudPluginInterface pi,IFramework framework,IObjectTable actors,ICommandManager commands,IChatGui chat,ITextureProvider textures,IPluginLog log) {
+    public Plugin(IDalamudPluginInterface pi,IFramework framework,IObjectTable actors,ICommandManager commands,IChatGui chat,ITextureProvider textures,IPluginLog log,IClientState client,ICondition condition,IDataManager data,IGameGui game) {
         this.pi=pi;this.framework=framework;this.actors=actors;this.commands=commands;
-        this.chat=chat;this.textures=textures;this.log=log;
+        this.chat=chat;this.game=game;this.textures=textures;this.log=log;
         var folder=pi.GetPluginConfigDirectory();
-        file=Path.Combine(folder,"library.json");portrait=Path.Combine(folder,"portrait.png");
+        file=Path.Combine(folder,"library.json");live=new(textures,client,condition,data,actors,log);
         WebPicture.Initialize(pi.AssemblyLocation.DirectoryName!);
         Load();
         snow=new(pi,FromSnow);
         commands.AddHandler(Cmd,new CommandInfo(OnCommand){HelpMessage="Open PSO2 Chat. Use /pso2chat preview, /pso2chat settings or /pso2chat clear."});
+        for(int i=1;i<=9;i++){
+            string alias="/ci"+i;
+            if(commands.AddHandler(alias,new CommandInfo(CutCommand){HelpMessage=$"PSO2 Chat • {Protocol.Poses[i-1]}. Optional angle 1-5, then text. Local by default."}))aliases.Add(alias);
+        }
         pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Settings;pi.UiBuilder.OpenMainUi+=Open;
         framework.Update+=Tick;chat.ChatMessageUnhandled+=OnChat;
     }
@@ -85,7 +98,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             if(p.Remember)foreach(var code in p.Recent.Take(24)){
                 if(ArtCode.Decode(code) is {} a && !AllImages().Any(x=>x.Key==a.Key))recent.Add(a);
             }
-            prefs=p;
+            p.SymbolHeight=Math.Clamp(p.SymbolHeight,.3f,5);p.Slots=Math.Clamp(p.Slots,1,8);prefs=p;
         }catch(Exception e){
             protect=true;notice="Library unreadable. Saving paused to protect your file.";log.Warning(e,notice);
         }
@@ -108,6 +121,10 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Open()=>open=true;
     void Settings(){open=true;tab=3;}
     void OnCommand(string _,string args){
+        if(args.TrimStart().StartsWith("ci",StringComparison.OrdinalIgnoreCase)){
+            var words=args.Trim().Split(' ',2);
+            CutCommand("/"+words[0],words.Length>1?words[1]:"");return;
+        }
         switch(args.Trim().ToLowerInvariant()){
             case "preview":Preview();break;
             case "settings":Settings();break;
@@ -115,7 +132,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             default:open=!open;break;
         }
     }
-    void Clear(){feed.Clear();pending.Clear();upcoming.Clear();showing=null;muted.Clear();draft="";selected=null;}
+    void Clear(){BeginSymbols();feed.Clear();pending.Clear();marquee.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
     // Read the original sender payload. An alias or display name alone cannot establish a match.
     void OnChat(IChatMessage m){
         bool mine=m.SourceKind==XivChatRelationKind.LocalPlayer || m.LogKind==XivChatType.TellOutgoing;
@@ -153,12 +170,14 @@ public sealed partial class Plugin : IDalamudPlugin {
     void Receive(IPlayerCharacter who,string via,Message item,string nonce){
         var label=Protocol.Clean(who.Name.TextValue);
         if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce,Environment.TickCount64))return;
-        Add(new(label,via,item,false));
+        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId));
     }
     void Tick(IFramework _){
         long now=Environment.TickCount64;
         if(dirty && now>=saveAt)Save();
         bool logged=actors.LocalPlayer!=null;
+        marquee.Tick(now,prefs.Slots,(long)(prefs.Duration*1000));
+        live.Update(prefs.Live && logged && prefs.Overlays && !game.GameUiHidden,marquee,now);
         snow.Tick(logged && prefs.Snow);
         if(!logged && wasLogged){Clear();if(!prefs.Remember)recent.Clear();}wasLogged=logged;
         if(!logged)return;
@@ -181,8 +200,26 @@ public sealed partial class Plugin : IDalamudPlugin {
                 Receive(player,via+" · chat",item,Guid.NewGuid().ToString("N"));
         }
     }
-    Message Compose()=>new(Protocol.Clean(draft),mood,selected);
+    void Pick(SymbolArt? picture){selected=picture;combine=false;if(picture!=null)useCut=false;}
+    Message Compose(){
+        bool cut=selected==null?useCut:combine;
+        return new(Protocol.Clean(draft),cut?mood:-1,selected,Angle:cut?angle:1);
+    }
+    bool Ready(Message m){
+        if(m.Mood>=0 && !prefs.Live){notice="Turn on live cut-ins under Sharing & display first.";open=true;tab=3;return false;}
+        if(m.Mood<0 && m.Text==""&&m.Art==null){notice="Add text, a picture or a cut-in.";return false;}
+        return true;
+    }
+    void CutCommand(string cmd,string args){
+        if(!Protocol.Command(cmd,args,out var item)){
+            notice="Use /ci1 to /ci9, optionally followed by angle 1-5 and text.";open=true;tab=0;return;
+        }
+        if(!Ready(item))return;
+        if(prefs.ShareCommands && prefs.Snow)Send(item);
+        else Add(new(Speaker,"Local preview",item,true));
+    }
     void Add(Card card){
+        if(card.Own && actors.LocalPlayer is {} me)card=card with {ObjectId=me.GameObjectId,World=me.HomeWorld.RowId};
         if(!card.Own && card.Item.Art is {} pic && !shelf.Any(a=>a.Key==pic.Key)){
             recent.RemoveAll(a=>a.Key==pic.Key);
             recent.Insert(0,pic);
@@ -191,39 +228,39 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         if(feed.Count>=60)feed.RemoveAt(0);
         feed.Add(card);scroll=true;
-        if(prefs.Overlays && (card.Item.Art!=null||card.Item.Mood>=0)){
-            if(card.Own){showing=card;shownAt=Environment.TickCount64;}
-            else if(upcoming.Count<3)upcoming.Enqueue(card);
-        }
+        if(prefs.Overlays && (card.Item.Art!=null||prefs.Live && card.Item.Mood>=0))
+            marquee.Add(card,Environment.TickCount64,prefs.Slots,(long)(prefs.Duration*1000));
     }
     string Speaker=>actors.LocalPlayer?.Name.TextValue??"Preview";
     void Preview(){
         var m=Compose();
-        if(m.Art==null&&m.Text==""){notice="Add text or a symbol first.";return;}
+        if(!Ready(m))return;
         Add(new(Speaker,"Local preview",m,true));notice="Previewed locally. Nothing sent.";
     }
     void Send(Message? post=null){
         var item=post??Compose();
         if(item.Art!=null && Encoding.UTF8.GetByteCount(item.Text)>255){notice="Shorten the caption to 255 UTF-8 bytes.";return;}
-        if(item.Text==""&&item.Art==null){notice="Add text or a symbol first.";return;}
+        if(!Ready(item))return;
         if(!prefs.Snow||!snow.Ready||actors.LocalPlayer==null){notice="Snowcloak sharing is unavailable.";return;}
         if(!snow.Send(Protocol.Pack(item,DateTimeOffset.UtcNow.ToUnixTimeSeconds()))){
             notice="No update sent. Check Snowcloak or wait a few seconds.";return;
         }
+        if(post==null)combine=false;
         Add(new(Speaker,"Snowcloak · shared",item,true));notice="Snowcloak accepted this update for eligible pairs.";
     }
     void CopyCue(Message? post=null){
         var m=post??Compose();
-        if(m.Text==""&&m.Art==null){notice="Add text or a symbol first.";return;}
+        if(!Ready(m))return;
         string cue=Protocol.Cue(m);
         if(Encoding.UTF8.GetByteCount(cue)>430){notice="Shorten the line before copying.";return;}
-        ImGui.SetClipboardText(cue);
+        ImGui.SetClipboardText(cue);if(post==null)combine=false;
         notice=m.Art!=null?"Copied. Friends need this picture saved or cached first.":"Copied. Paste into a party, tell or say message.";
     }
     public void Dispose(){
         chat.ChatMessageUnhandled-=OnChat;framework.Update-=Tick;
         pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Settings;pi.UiBuilder.OpenMainUi-=Open;
+        foreach(var alias in aliases)commands.RemoveHandler(alias);
+        live.Dispose();
         commands.RemoveHandler(Cmd);snow.Dispose();Save();Clear();ClosePictures();
     }
 }
-

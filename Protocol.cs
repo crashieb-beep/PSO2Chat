@@ -5,10 +5,10 @@ using System.Security.Cryptography;
 namespace SignalChat;
 
 // Only locally verified identities are attached to these records. No name is accepted on the wire.
-public record Message(string Text, int Mood, SymbolArt? Art, string Missing = "");
+public record Message(string Text, int Mood, SymbolArt? Art, string Missing = "", int Angle=1);
 public static class Protocol
 {
-    public static readonly string[] Poses = ["Calm","Cheer","Focus","Shock","Worry","Wink","Fury"];
+    static readonly string[] Legacy = ["Calm","Cheer","Focus","Shock","Worry","Wink","Fury"];
     public const int MaxText = 150;
     public const int Life = 25;
     static readonly UTF8Encoding Utf = new(false,true);
@@ -22,58 +22,87 @@ public static class Protocol
         }
         return sb.ToString().Trim();
     }
+    public static readonly string[] Poses=["Neutral","Smile","Angry","Sad","Suspicious","Eyes shut","Silent","Big smile","Wink"];
+    public static readonly string[] Angles=["Front","Three-quarter","Above","Below","Side"];
+    public static bool Command(string command,string args,out Message result){
+        result=new("",-1,null);
+        if(command.Length!=4||!command.StartsWith("/ci",StringComparison.OrdinalIgnoreCase)||
+             command[3] is <'1' or >'9')return false;
+        args=args.Trim();
+        int angle=1;
+        var tokens=args.Split(' ',2,StringSplitOptions.TrimEntries);
+        if(tokens[0].Length>0 && tokens[0].All(char.IsAsciiDigit)){
+            if(tokens[0].Length!=1 || tokens[0][0] is <'1' or >'5')return false;
+            angle=tokens[0][0]-'0';
+            args=tokens.Length==2?tokens[1]:"";
+        }
+        else if(tokens[0].Length>0)return false;
+        result=new(Clean(args),command[3]-'1',null,Angle:angle);
+        return true;
+    }
     public static string Pack(Message item,long ts) {
         var msg=Convert.ToBase64String(Utf.GetBytes(Clean(item.Text)));
-        if(item.Art!=null && Utf.GetByteCount(Clean(item.Text))>255)throw new ArgumentException("Use up to 255 UTF-8 bytes with a picture.");
+        if(item.Art!=null && Utf.GetByteCount(Clean(item.Text))>255)throw new ArgumentException("Use up to 255 UTF-8 bytes with a visual.");
+        if(item.Mood is < -1 or >8 || item.Angle is <1 or >5 ||
+           (item.Mood<0 && msg=="" && item.Art==null))throw new ArgumentException("Invalid message");
         string art=item.Art==null?"":ArtCode.Encode(item.Art);
-        if(item.Mood is < -1 or > 6 || (msg=="" && art==""))throw new ArgumentException("Invalid message");
         var id=Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
-        var s=FormattableString.Invariant($"PC2|{ts}|{id}|{item.Mood}|{msg}|{art}");
+        var s=item.Mood<0?FormattableString.Invariant($"PC2|{ts}|{id}|-1|{msg}|{art}"):
+            FormattableString.Invariant($"PC3|{ts}|{id}|{item.Mood}|{msg}|{art}|{item.Angle}");
         if(s.Length>4040)throw new ArgumentException("Too much data");
         return s;
     }
+    static int Translate(int legacy)=>legacy switch{-1=>-1,0=>0,1=>7,2=>4,3=>4,4=>3,5=>8,6=>2,_=>-2};
     public static Message? Unpack(string? packet,long now,out string id) {
         id="";
-        if(packet==null || packet.Length is < 35 or >4040 || !packet.StartsWith("PC2|", StringComparison.Ordinal))return null;
+        if(packet==null || packet.Length is <35 or >4040)return null;
         string[] x=packet.Split('|');
-        if(x.Length!=6 || x[2].Length!=24 || !x[2].All(char.IsAsciiHexDigit)
+        bool newer=x[0]=="PC3";
+        if((!newer && x[0]!="PC2")|| x.Length!=(newer?7:6) || x[2].Length!=24 || !x[2].All(char.IsAsciiHexDigit)
           || !long.TryParse(x[1],NumberStyles.None,CultureInfo.InvariantCulture,out long t)||t<now-Life||t>now+5
-          || !int.TryParse(x[3],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int mood)||mood is <-1 or >6
+          || !int.TryParse(x[3],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out int mood)
+          || (newer ? mood is <0 or >8 : mood is <-1 or >6)
           || x[4].Length>800 || x[5].Length>ArtCode.MaxCodeLength)return null;
+        int angle=1;
+        if(!newer)mood=Translate(mood);
+        else if(x[6].Length!=1 || (angle=x[6][0]-'0') is <1 or >5)return null;
         try {
             var text=Utf.GetString(Convert.FromBase64String(x[4]));
             if(text.Length>MaxText || Clean(text)!=text)return null;
             var art=x[5]==""?null:ArtCode.Decode(x[5]);
-            if(art==null && (x[5]!=""||text==""))return null;
-            id=x[2];return new(text,mood,art);
+            if(art==null && (x[5]!=""||(text==""&&mood<0)))return null;
+            id=x[2];return new(text,mood,art,Angle:angle);
         }catch(Exception e) when(e is FormatException or ArgumentException){return null;}
     }
     public static string Cue(Message item){
         var parts=new List<string>();
-        if(item.Mood>=0)parts.Add(Poses[item.Mood]);
-        if(item.Art is {} a){
-            parts.Add(a.Key);
+        if(item.Mood>=0){
+            parts.Add($"ci{item.Mood+1}.{item.Angle}");
         }
+        if(item.Art is {} a)parts.Add(a.Key);
         if(parts.Count==0)parts.Add("Chat");
         return ("[PSO2 "+string.Join(" ",parts)+"] "+Clean(item.Text)).TrimEnd();
     }
     public static Message? ReadCue(string? s,IEnumerable<SymbolArt> shelf){
-        if(s==null||s.Length>210||!s.StartsWith("[PSO2 ",StringComparison.Ordinal))return null;
+        if(s==null||s.Length>220||!s.StartsWith("[PSO2 ",StringComparison.Ordinal))return null;
         int end=s.IndexOf(']');
-        if(end<7||end>32 || (end+1<s.Length && s[end+1]!=' '))return null;
+        if(end<7||end>48 || (end+1<s.Length && s[end+1]!=' '))return null;
         string text=Clean(s[(end+1)..]);
-        int mood=-1;SymbolArt? art=null;string missing="";
+        int mood=-1,angle=1;SymbolArt? art=null;string missing="";
         string[] parts=s[6..end].Split(' ');
         if(parts.Length>2)return null;
         foreach(string word in parts){
-            int pose=Array.IndexOf(Poses,word);
-            if(pose>=0 && mood==-1)mood=pose;
-            else if(word.Length==16 && word.All(char.IsAsciiHexDigit) && art==null && missing==""){
-                art=shelf.FirstOrDefault(a=>ArtCode.Key(a)==word);
+            int pose=Array.IndexOf(Legacy,word);
+            if(pose>=0 && mood==-1)mood=Translate(pose);
+            else if(word.Length==5 && word.StartsWith("ci",StringComparison.Ordinal) && word[3]=='.' &&
+               word[2] is >='1' and <='9' && word[4] is >='1' and <='5' && mood==-1){
+                mood=word[2]-'1';angle=word[4]-'0';
+            }else if(word.Length==16 && word.All(char.IsAsciiHexDigit) && art==null && missing==""){
+                art=shelf.FirstOrDefault(a=>a.Key==word);
                 if(art==null)missing=word;
             }else if(word!="Chat" || parts.Length!=1)return null;
         }
-        return text==""&&art==null&&missing=="" ? null : new(text,mood,art,missing);
+        return text==""&&art==null&&missing==""&&mood<0?null:new(text,mood,art,missing,angle);
     }
 }
 public sealed class Throttle {
@@ -82,11 +111,10 @@ public sealed class Throttle {
     readonly Queue<long> total=new();
     public bool Allow(string speaker,string nonce,long timeMs){
         while(total.TryPeek(out var first) && timeMs-first>=10000)total.Dequeue();
-        if(total.Count>=6 || (speakers.TryGetValue(speaker,out long prev)&&timeMs-prev<2500))return false;
+        if(total.Count>=16 || (speakers.TryGetValue(speaker,out long prev)&&timeMs-prev<2500))return false;
         if(seen.Count>0)foreach(var k in seen.Where(x=>timeMs-x.Value>=35000).Select(x=>x.Key).ToArray())seen.Remove(k);
         if(!seen.TryAdd(speaker+"|"+nonce,timeMs))return false;
         if(speakers.Count>256)speakers.Clear();
         speakers[speaker]=timeMs;total.Enqueue(timeMs);return true;
     }
 }
-

@@ -1,0 +1,187 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+
+namespace SignalChat;
+
+public sealed partial class Plugin
+{
+    // All coordinates are ImGui desktop coordinates. Never hold an actor or addon across frames.
+    readonly record struct ArtRect(Vector2 Start, Vector2 End)
+    {
+        public Vector2 Size => End - Start;
+        public bool Touches(ArtRect b, float pad = 5) =>
+            Start.X < b.End.X + pad && End.X > b.Start.X - pad &&
+            Start.Y < b.End.Y + pad && End.Y > b.Start.Y - pad;
+    }
+    readonly record struct ArtPost(Card Card, ImTextureID Texture, float Alpha, long Start);
+    static readonly string[] ChatPanels = ["ChatLogPanel_0", "ChatLogPanel_1", "ChatLogPanel_2", "ChatLogPanel_3", "ChatLog"];
+    readonly List<ArtRect> occupied = new(22);
+    readonly List<ArtPost> artPosts = new(8);
+    ArtRect artView;
+
+    void SymbolOptions()
+    {
+        bool bubbles = prefs.SymbolBubbles, dock = prefs.SymbolDock;
+        if (ImGui.Checkbox("Symbol Art above the speaker", ref bubbles)) { prefs.SymbolBubbles = bubbles; Changed(); }
+        if (bubbles)
+        {
+            float height = prefs.SymbolHeight;
+            if (ImGui.SliderFloat("Height above the floor", ref height, .3f, 5f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+            { prefs.SymbolHeight = height; Changed(); }
+        }
+        if (ImGui.Checkbox("Show Symbol Art alongside the game chat log", ref dock)) { prefs.SymbolDock = dock; Changed(); }
+        ImGui.TextWrapped("Pictures stay in the PSO2 Chat session after the pop-ups fade. The preview beside the game log leaves chat lines untouched.");
+    }
+
+    void BeginSymbols()
+    {
+        artPosts.Clear();
+        occupied.Clear();
+    }
+    void ShowSymbol(Card card, int index, float t, float life)
+    {
+        if ((!prefs.SymbolBubbles && !prefs.SymbolDock) || t < 0 || t >= life || card.Item.Art is not {} art ||
+            (!card.Own && muted.Contains(card.Speaker))) return;
+        var handle = Texture(art);
+        if (handle.Handle == 0) return;
+        float opacity = Math.Clamp(Math.Min(t / .12f, (life-t) / .25f), 0, 1);
+        var post = new ArtPost(card, handle, opacity, marquee.Slots[index]?.Start ?? 0);
+        // Newest first even when a vacated slot has been reused.
+        int i = 0;
+        while (i < artPosts.Count && artPosts[i].Start > post.Start) i++;
+        artPosts.Insert(i, post);
+    }
+
+    void EndSymbols()
+    {
+        if (artPosts.Count == 0 || game.GameUiHidden) return;
+        var view = ImGui.GetMainViewport();
+        artView = new(view.Pos + new Vector2(6), view.Pos + view.Size - new Vector2(6));
+        if (artView.Size.X < 220 || artView.Size.Y < 160) return;
+        float scale = Math.Clamp(view.Size.Y / 1080f * prefs.Scale, .72f, 1.4f);
+        for (int i=0; i<prefs.Slots; i++)
+        {
+            if (marquee.Slots[i] is not {} slot) continue;
+            var m = slot.Value.Item;
+            if (m.Mood < 0) continue;
+            var (pos,k) = Marquee<Card>.Locate(view.Size, i, prefs.Slots, prefs.Scale, prefs.Height);
+            occupied.Add(new(view.Pos+pos, view.Pos+pos+new Vector2(434,250)*k));
+        }
+        // Visible tabs may have been split off by the player. Keep all of their text unobstructed.
+        ArtRect? main = null;
+        foreach (var name in ChatPanels)
+        {
+            var a = game.GetAddonByName(name, 1);
+            if (a.IsNull || !a.IsReady || !a.IsVisible) continue;
+            Vector2 pos = view.Pos + a.Position, size = a.ScaledSize;
+            if (!(size.X > 30 && size.Y > 10 && size.X <= 2*view.Size.X && size.Y <= 2*view.Size.Y)) continue;
+            var rect = new ArtRect(pos, pos+size);
+            if (!artView.Touches(rect,0)) continue;
+            occupied.Add(rect);
+            main ??= rect;
+        }
+        var draw = ImGui.GetBackgroundDrawList();
+        if (prefs.SymbolDock && main is {} panel) DockSymbols(draw, panel, scale);
+        if (!prefs.SymbolBubbles) return;
+        foreach (var post in artPosts)
+        {
+            var card = post.Card;
+            var who = card.Own ? actors.LocalPlayer : card.ObjectId == 0 ? null : actors.SearchById(card.ObjectId) as IPlayerCharacter;
+            if (who == null || !who.IsValid() || (card.ObjectId != 0 && who.GameObjectId != card.ObjectId) ||
+                (card.World != 0 && who.HomeWorld.RowId != card.World) ||
+                (!card.Own && (!who.IsTargetable || who.Name.TextValue != card.Speaker))) continue;
+            var floor = who.Position;
+            var offset = Vector3.UnitY*Math.Clamp(prefs.SymbolHeight,.3f,5f);
+            // WorldToScreen already adds the desktop origin, unlike the addon coordinates above.
+            if ((game.WorldToScreen(floor+offset, out var point) || game.WorldToScreen(floor+offset*.64f, out point)) &&
+                float.IsFinite(point.X) && float.IsFinite(point.Y))
+                ActorSymbol(draw, post, point, scale);
+        }
+    }
+
+    bool Space(ArtRect rect)
+    {
+        if (rect.Start.X < artView.Start.X || rect.Start.Y < artView.Start.Y ||
+            rect.End.X > artView.End.X || rect.End.Y > artView.End.Y) return false;
+        foreach (var other in occupied)
+            if (other.Touches(rect)) return false;
+        return true;
+    }
+
+    void DockSymbols(ImDrawListPtr draw, ArtRect panel, float scale)
+    {
+        // A click-through strip follows resizing and moving the log. It adds no native messages.
+        int count = artPosts.Count;
+        for (int cols = Math.Min(count, 4); cols > 0; cols--)
+        {
+            int rows = (count + cols - 1) / cols;
+            float k = Math.Clamp(panel.Size.X / (122*cols), .68f*scale, scale);
+            var step = new Vector2(122, 91)*k;
+            var size = new Vector2(cols,rows)*step;
+            if (size.X > artView.Size.X || size.Y > artView.Size.Y) continue;
+            float x = Math.Clamp(panel.Start.X, artView.Start.X, artView.End.X-size.X);
+            float y = Math.Clamp(panel.Start.Y, artView.Start.Y, artView.End.Y-size.Y);
+            ReadOnlySpan<Vector2> choices = [new(x,panel.Start.Y-size.Y-7), new(panel.End.X+7,y),
+                new(panel.Start.X-size.X-7,y), new(x,panel.End.Y+7)];
+            foreach (var origin in choices)
+            {
+                var strip = new ArtRect(origin,origin+size);
+                if (!Space(strip)) continue;
+                occupied.Add(strip);
+                for (int i=0;i<count;i++)
+                {
+                    var p = origin + new Vector2(i%cols, i/cols)*step;
+                    ArtTile(draw,artPosts[i],new(p,p+step-new Vector2(5*k)),k);
+                }
+                return;
+            }
+        }
+    }
+
+    void ActorSymbol(ImDrawListPtr draw, ArtPost post, Vector2 tip, float scale)
+    {
+        var art = post.Card.Item.Art!;
+        float aspect = (float)art.Width/art.Height;
+        var size = new Vector2(Math.Clamp(105*aspect+16,128,202),Math.Min(105,186/aspect)+33)*scale;
+        float gap = 16*scale;
+        if (size.X > artView.Size.X || size.Y > artView.Size.Y) return;
+        float x = Math.Clamp(tip.X-size.X/2,artView.Start.X,artView.End.X-size.X);
+        float y = Math.Clamp(tip.Y-size.Y*.6f,artView.Start.Y,artView.End.Y-size.Y);
+        ReadOnlySpan<Vector2> choices = [new(x,tip.Y-size.Y-gap),new(tip.X+gap,y),new(tip.X-gap-size.X,y),
+            new(tip.X+gap,tip.Y-size.Y-gap),new(tip.X-size.X-gap,tip.Y-size.Y-gap)];
+        foreach (var p in choices)
+        {
+            var rect = new ArtRect(p,p+size);
+            if (!Space(rect)) continue;
+            var edge = Vector2.Clamp(tip,rect.Start+new Vector2(12*scale),rect.End-new Vector2(12*scale));
+            var direction = Vector2.Normalize(tip-edge);
+            var normal = new Vector2(direction.Y,-direction.X)*13*scale;
+            var ink = ArtInk(post.Card.Own ? 0xffffdf89 : 0xff96dfff,post.Alpha);
+            if (Space(new(Vector2.Min(tip,edge),Vector2.Max(tip,edge))))
+                draw.AddTriangleFilled(edge-normal,edge+normal,tip,ink);
+            occupied.Add(rect);
+            ArtTile(draw,post,rect,scale);
+            return;
+        }
+    }
+    static uint ArtInk(uint color, float alpha) => (color & 0xffffffu) | ((uint)((color >> 24)*alpha)<<24);
+    static void ArtTile(ImDrawListPtr d, ArtPost post, ArtRect r, float k)
+    {
+        uint Color(uint value) => ArtInk(value,post.Alpha);
+        uint accent = Color(post.Card.Own ? 0xffffdf89 : 0xff96dfff);
+        d.AddRectFilled(r.Start+new Vector2(1,3),r.End+new Vector2(1,3),Color(0x6c080603),9*k);
+        d.AddRectFilled(r.Start,r.End,Color(0xf226180c),9*k);
+        d.AddRect(r.Start,r.End,accent,9*k,ImDrawFlags.None,Math.Max(1,1.6f*k));
+        var art = post.Card.Item.Art!;
+        var box = r.Size-new Vector2(12,27)*k;
+        var size = new Vector2(art.Width,art.Height)*Math.Min(box.X/art.Width,box.Y/art.Height);
+        var p = r.Start+new Vector2(6,6)*k+(box-size)/2;
+        d.AddImage(post.Texture,p,p+size,Vector2.Zero,Vector2.One,Color(0xffffffff));
+        var text = post.Card.Speaker;
+        float length = Math.Max(1,ImGui.CalcTextSize(text).X);
+        float fontSize = Math.Min(14*k, (r.Size.X-10*k)*ImGui.GetFontSize()/length);
+        d.AddText(ImGui.GetFont(),fontSize,new Vector2((r.Start.X+r.End.X-length*fontSize/ImGui.GetFontSize())/2,
+            r.End.Y-11*k-fontSize/2),accent,text,0);
+    }
+}
