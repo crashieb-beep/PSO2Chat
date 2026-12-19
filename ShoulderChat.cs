@@ -36,6 +36,17 @@ public sealed partial class Plugin {
 
     // Native messages have a separate, short-lived path. Never put them in the
     // symbol library, session feed, clipboard, logs or any sync transport.
+    // A filtered line may still have a native bubble. It may veto an
+    // ambiguous replacement but never creates a pop-up or plays audio.
+    void ObserveHandled(IChatMessage m){
+        if(!prefs.ReplaceNative || bubbleEvents==null || EnabledSpeech==SpeechChannel.None ||
+           SpeechKind(m.LogKind).Category==SpeechChannel.None)return;
+        try{
+            if(m.OriginalMessage.ByteLength<=2048)
+                nativeMatches.Observe(SpeechFeed.Clean(m.OriginalMessage.ExtractText(),2048),Environment.TickCount64);
+        }catch(Exception){ /* No chat content in diagnostics. */ }
+    }
+
     void OnChat(IChatMessage m){
         if(m.IsHandled)return;
         var (channel,label)=SpeechKind(m.LogKind);

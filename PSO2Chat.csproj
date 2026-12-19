@@ -3,7 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>PSO2Chat</AssemblyName>
     <RootNamespace>SignalChat</RootNamespace>
-    <Version>0.4.9</Version>
+    <Version>0.4.10</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>none</DebugType>

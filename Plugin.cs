@@ -110,7 +110,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             else log.Warning("Shortcut {Alias} unavailable. Use /pso2chat sa {Number} instead.",alias,slot);
         }
         pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenConfigUi+=Settings;pi.UiBuilder.OpenMainUi+=Open;
-        framework.Update+=Tick;chat.ChatMessageUnhandled+=OnChat;
+        framework.Update+=Tick;chat.ChatMessageUnhandled+=OnChat;chat.ChatMessageHandled+=ObserveHandled;
         StartBubbles(events);
     }
     void Load(){
@@ -320,7 +320,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     }
     public void Dispose(){
         StopBubbles();
-        chat.ChatMessageUnhandled-=OnChat;framework.Update-=Tick;
+        chat.ChatMessageHandled-=ObserveHandled;chat.ChatMessageUnhandled-=OnChat;framework.Update-=Tick;
         pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenConfigUi-=Settings;pi.UiBuilder.OpenMainUi-=Open;
         foreach(var alias in aliases)commands.RemoveHandler(alias);
         popupAudio.Dispose();relay.Dispose();live.Dispose();

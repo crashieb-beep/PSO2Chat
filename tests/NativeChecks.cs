@@ -2,7 +2,64 @@ using SignalChat;
 using System.Numerics;
 internal static class NativeChecks {
     static void Check(bool pass,string reason){if(!pass)throw new InvalidOperationException(reason);}
+    static void CheckPlayerBubbles(){
+        var matches=new NativeMatches();
+        var feed=new SpeechFeed();
+        HashSet<string> muted=[];
+        const long now=9000,frame=480;
+        const string prefix="Can we meet near the gate";
+        const string full=prefix+" when the event starts?";
+        foreach(bool mine in new[]{false,true}){
+            var who=new SpeechSource("Party Member",100,mine);
+            long Add(string text){
+                matches.Clear();
+                feed.Lines.Clear();
+                long id=matches.Observe(text,now);
+                feed.Add(new(who,text,SpeechChannel.Group,"PARTY",now,id),8,4);
+                feed.Lines.Single().DrawFrame=frame;
+                return id;
+            }
+            long Match(string text,bool abbreviated=false){
+                long got=matches.Match(SpeechFeed.Clean(text),feed.Lines,SpeechChannel.Group,muted,now+20,frame,out bool shortened);
+                Check(shortened==abbreviated,"Abbreviation status");
+                return got;
+            }
+            foreach(string shortText in new[]{"K","ok!","...","Hi 🌟","はい","[toge] Go","[moya] Hmm"}){
+                long id=Add(shortText);
+                Check(Match(shortText)==id,"Exact short Party line");
+            }
+            long fullId=Add(full);
+            Check(Match(full)==fullId,"Full native line");
+            Check(Match(prefix+"…",true)==fullId && Match(prefix+" ...",true)==fullId,"Native ellipses");
+            Check(Match("Can we meet\nnear the gate ...",true)==fullId,"Wrapped text");
+            Check(Match(prefix)==0 && Match("Can we…")==0 && Match("meet near the gate ...")==0,"No ambiguous fragments");
+            Check(Match(prefix+" then…")==0 && Match(prefix+"..")==0,"No invented ending");
+            Check(!matches.Replaces(prefix+"…",feed.Lines,SpeechChannel.All,muted,now+20,frame+1),"Old frame");
+            Check(!matches.Replaces(prefix+"…",feed.Lines,SpeechChannel.Tell,muted,now+20,frame),"Disabled group");
+            if(!mine){
+                muted.Add(who.Name);
+                Check(Match(prefix+"…")==0,"Muted line");
+                muted.Clear();
+            }
+            matches.Observe(prefix+" after lunch?",now+1);
+            Check(Match(prefix+"…")==0 && Match(full)==fullId,"A filtered line shares the prefix only");
+            Add(full);
+            matches.Observe(prefix+"…",now+5);
+            Check(Match(prefix+"…")==0,"Literal ellipsis from another speaker");
+            long literal=Add(prefix+"…");
+            Check(Match(prefix+"…")==literal,"Literal ellipsis");
+            long almost=Add(prefix+"!");
+            Check(Match(prefix+" ...",true)==almost,"Only one character omitted");
+            long styled=Add("[toge] "+full);
+            Check(Match("[toge] "+prefix+"…",true)==styled && Match(prefix+"…")==0,"Keep the tag");
+            Add("OK");
+            matches.Observe("OK",now+1);
+            Check(Match("OK")==0,"Short ambiguous message");
+        }
+        Console.WriteLine("Short, wrapped and truncated Party bubbles passed for local and remote speakers.");
+    }
     public static void Run(){
+        CheckPlayerBubbles();
         BalloonChecks.Run();
         var matches=new NativeMatches();
         HashSet<string> muted=[];

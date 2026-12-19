@@ -11,10 +11,10 @@ public sealed partial class Plugin {
     readonly NativeMatches nativeMatches=new();
     IAddonLifecycle? bubbleEvents;
     long speechFrame,lastOverlay;
-    int nativeDraws,nativeReplacements;
+    int nativeDraws,nativePainted,nativeLinked,nativeReadable,nativeReplacements,nativeShortened,nativeSkipped;
     string NativeState=>bubbleEvents==null?"unavailable":
         !prefs.ReplaceNative || EnabledSpeech==SpeechChannel.None?"off":
-        $"on ({nativeDraws} draws, {nativeReplacements} matches)";
+        $"on ({nativeDraws} draws, {nativePainted} with overlay, {nativeLinked} extra nodes, {nativeReadable} readable, {nativeReplacements} matches, {nativeShortened} shortened, {nativeSkipped} skipped)";
     // Only needed for a draw containing both replaced and untouched lines.
     // Numbers identify the nodes for the paired PostDraw. No saved pointers.
     readonly record struct HiddenBubble(uint Addon,int Index,uint Node);
@@ -40,26 +40,69 @@ public sealed partial class Plugin {
     }
 
     // Only the player template, never MiniTalk or _MiniTalk (NPC dialogue).
-    // Validate the 11-node template from the installed game's player ULD.
+    // The ULD contains a hidden template. Live copies can be connected to
+    // its root without being present in the static node table. Walk that
+    // one level only and merge both sources once, including hidden nodes
+    // so that the indices stay stable between PreDraw and PostDraw.
+    const int NodeLimit=128;
+    static unsafe int Collect(AtkUnitBase* unit,Span<nint> nodes,out int linked){
+        linked=0;
+        var table=unit->UldManager.NodeList;
+        int size=unit->UldManager.NodeListCount,count=0;
+        if(size>NodeLimit || (size!=0 && table==null))return -1;
+        for(int i=0;i<size;i++){
+            var node=table[i];
+            if(node==null || (int)node->Type<1000 || nodes[..count].Contains((nint)node))continue;
+            nodes[count++]=(nint)node;
+        }
+        var root=unit->RootNode;
+        if(root==null)root=unit->UldManager.RootNode;
+        if(root==null || root->ChildNode==null)return count;
+        for(int direction=0;direction<2;direction++){
+            var child=direction==0?root->ChildNode:root->ChildNode->NextSiblingNode;
+            for(int depth=0;child!=null;depth++){
+                if(depth>=NodeLimit || child->ParentNode!=root)return -1;
+                if((int)child->Type>=1000 && !nodes[..count].Contains((nint)child)){
+                    if(count==nodes.Length)return -1;
+                    nodes[count++]=(nint)child;
+                    linked++;
+                }
+                child=direction==0?child->PrevSiblingNode:child->NextSiblingNode;
+            }
+        }
+        return count;
+    }
+
     static unsafe AtkTextNode* PlayerText(AtkResNode* node){
-        if(node==null || (int)node->Type<1000)return null;
         var owner=node->GetAsAtkComponentNode();
         if(owner==null || owner->Component==null)return null;
         var c=owner->Component;
-        if(c->UldManager.NodeList==null || c->UldManager.NodeListCount is <3 or >64 ||
-           c->GetNodeById(9)==null || c->GetNodeById(11)==null)return null;
-        return c->GetTextNodeById(3);
+        var table=c->UldManager.NodeList;
+        int count=c->UldManager.NodeListCount;
+        if(table==null || count is <1 or >64)return null;
+        // The player template has exactly one text field (3). Copies can
+        // remap IDs. Background pieces 9 and 11 are not message fields.
+        AtkResNode* field=null;
+        for(int i=0;i<count;i++){
+            var part=table[i];
+            if(part==null || part->Type!=NodeType.Text)continue;
+            if(field!=null && field!=part)return null;
+            field=part;
+        }
+        if(field==null || (field->NodeId!=3 && field->GetBaseNodeId()!=3))return null;
+        return field->GetAsAtkTextNode();
     }
 
     unsafe void RestoreBubbles(AtkUnitBase* unit){
+        Span<nint> nodes=stackalloc nint[NodeLimit];
+        int count=Collect(unit,nodes,out _);
         for(int i=hiddenBubbles.Count-1;i>=0;i--){
             var h=hiddenBubbles[i];
             if(h.Addon!=unit->Id)continue;
             hiddenBubbles.RemoveAt(i);
-            if(unit->UldManager.NodeList==null || h.Index>=unit->UldManager.NodeListCount)continue;
-            var node=unit->UldManager.NodeList[h.Index];
-            if(node!=null && node->NodeId==h.Node && PlayerText(node)!=null)
-                node->ToggleVisibility(true);
+            if(h.Index>=count)continue;
+            var node=(AtkResNode*)nodes[h.Index];
+            if(node->NodeId==h.Node)node->ToggleVisibility(true);
         }
     }
 
@@ -69,35 +112,52 @@ public sealed partial class Plugin {
         try{
             if(hiddenBubbles.Count!=0)RestoreBubbles(unit);
             if(phase!=AddonEvent.PreDraw || args.PreventOriginalRequested || bubbleEvents==null ||
-               !prefs.ReplaceNative || EnabledSpeech==SpeechChannel.None || game.GameUiHidden ||
-               localSpeaker==null || speech.Lines.Count==0)return;
+               !prefs.ReplaceNative || EnabledSpeech==SpeechChannel.None || game.GameUiHidden)return;
+            nativeDraws++;
+            if(localSpeaker==null || speech.Lines.Count==0)return;
             long now=Environment.TickCount64;
             if(now-lastOverlay>220)return;
             bool painted=false;
             foreach(var line in speech.Lines)
                 if(line.Post.NativeId!=0 && line.DrawFrame==speechFrame){painted=true;break;}
             if(!painted)return;
-            nativeDraws++;
-            var nodes=unit->UldManager.NodeList;
-            int count=unit->UldManager.NodeListCount;
-            if(nodes==null || count is <1 or >128)return;
+            nativePainted++;
+            Span<nint> nodes=stackalloc nint[NodeLimit];
+            int count=Collect(unit,nodes,out int linked);
+            if(count<1){nativeSkipped++;return;}
+            nativeLinked+=linked;
             Span<int> targets=stackalloc int[8];
-            Span<int> keys=stackalloc int[8];
-            int hits=0,visible=0;
+            Span<long> keys=stackalloc long[8];
+            Span<bool> abbreviated=stackalloc bool[8];
+            int used=0,visible=0;
             for(int i=0;i<count;i++){
-                var node=nodes[i];
-                if(node==null || (int)node->Type<1000 || !node->IsVisible())continue;
+                var node=(AtkResNode*)nodes[i];
+                if(!node->IsVisible())continue;
                 visible++;
                 var text=PlayerText(node);
-                if(text==null || !text->IsVisible() || text->NodeText.Length is <1 or >2048)continue;
+                if(text==null || !text->IsVisible() || text->NodeText.Length is <1 or >2048){
+                    nativeSkipped++;continue;
+                }
+                nativeReadable++;
                 var bytes=text->NodeText.AsSpan();
                 string raw=bytes.Contains((byte)2)?SeString.Parse(bytes).TextValue:System.Text.Encoding.UTF8.GetString(bytes);
                 string plain=SpeechFeed.Clean(raw,2048);
-                if(!nativeMatches.Replaces(plain,speech.Lines,EnabledSpeech,muted,now,speechFrame))continue;
-                int key=plain.GetHashCode(StringComparison.Ordinal);
-                if(hits>=targets.Length || keys[..hits].Contains(key))return;
-                keys[hits]=key;
-                targets[hits++]=i;
+                long key=nativeMatches.Match(plain,speech.Lines,EnabledSpeech,muted,now,speechFrame,out bool shortened);
+                if(key==0)continue;
+                // Full and shortened copies may both refer to one line. Keep
+                // ambiguous nodes visible without undoing other speakers' matches.
+                int prior=keys[..used].IndexOf(key);
+                if(prior>=0){targets[prior]=-1;continue;}
+                if(used>=targets.Length){nativeSkipped++;return;}
+                keys[used]=key;
+                abbreviated[used]=shortened;
+                targets[used++]=i;
+            }
+            int hits=0;
+            for(int i=0;i<used;i++){
+                if(targets[i]<0)continue;
+                if(abbreviated[i])nativeShortened++;
+                targets[hits++]=targets[i];
             }
             if(hits==0)return;
             nativeReplacements+=hits;
@@ -108,11 +168,12 @@ public sealed partial class Plugin {
             }
             for(int i=0;i<hits;i++){
                 int index=targets[i];
-                var node=nodes[index];
+                var node=(AtkResNode*)nodes[index];
                 hiddenBubbles.Add(new(unit->Id,index,node->NodeId));
                 node->ToggleVisibility(false);
             }
         }catch(Exception){
+            nativeSkipped++;
             // A changed layout must leave the game's own chat available.
             if(hiddenBubbles.Count!=0)RestoreBubbles(unit);
         }
