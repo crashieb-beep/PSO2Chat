@@ -40,7 +40,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly HashSet<string> favorites=new();
     readonly string[] providerIds=["LightlessSync","PlayerSync","MareSynchronos","Snowcloak"];
     readonly string[] providerStatus=["Waiting","Waiting","Waiting","Waiting"];
-    readonly record struct Card(string Speaker, string Path, Message Item, bool Own, ulong ObjectId=0,uint World=0);
+    readonly record struct Card(string Speaker, string Path, Message Item, bool Own, ulong ObjectId=0,uint World=0,ushort ActorIndex=0);
     class Prefs {
         public List<string> Art {get;set;}=[];
         public List<string> Recent {get;set;}=[];
@@ -166,7 +166,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             default:open=!open;break;
         }
     }
-    void Clear(){localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";ownSymbol=null;BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
+    void Clear(){receivedCutIns=drawnCutIns=0;localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";ownSymbol=null;BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
     List<nint>? Addresses(string id){
         try{
             var ipc=pi.GetIpcSubscriber<List<nint>>(id+".GetHandledAddresses");
@@ -180,16 +180,52 @@ public sealed partial class Plugin : IDalamudPlugin {
             return id=="MareSynchronos"?"Mare-compatible":id;
         return null;
     }
-    void FromSnow(ushort index,string packet){
-        if(!prefs.Snow || index==0 || index>=actors.Length || actors[index] is not IPlayerCharacter player || player.ObjectIndex!=index)return;
-        if(muted.Contains(player.Name.TextValue))return;
+    // False means the verified slot has not yet finished loading. The bridge
+    // only retries briefly and verifies the same pair again before calling us.
+    bool FromSnow(ushort index,string packet){
+        if(!prefs.Snow || index==0 || index>=400 || index>=actors.Length)return true;
+        if(actors[index] is not IPlayerCharacter player || !player.IsValid() || player.ObjectIndex!=index ||
+            player.GameObjectId is 0 or 0xE0000000 || player.HomeWorld.RowId==0 ||
+            string.IsNullOrWhiteSpace(player.Name.TextValue))return false;
+        if(muted.Contains(player.Name.TextValue))return true;
         var item=Protocol.Unpack(packet,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),out var id);
         if(item!=null)Receive(player,"Snowcloak",item,id);
+        return true;
     }
     void Receive(IPlayerCharacter who,string via,Message item,string nonce,long? audioSession=null){
         var label=Protocol.Clean(who.Name.TextValue);
-        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64))return;
-        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId),audioSession);
+        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64,via=="Snowcloak" && item.Mood>=0 && item.Art==null))return;
+        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId,who.ObjectIndex),audioSession);
+    }
+    IPlayerCharacter? PortraitPlayer(Card card){
+        var key=new SpeakerKey(card.ObjectId,card.World,card.Speaker);
+        if(!key.IsValid)return null;
+        bool Same(IPlayerCharacter? who)=>who!=null && who.Address!=0 && who.IsValid() &&
+            PortraitMatch.Identity(key,card.Own,who.ObjectIndex,who.GameObjectId,who.HomeWorld.RowId,who.Name.TextValue);
+        var current=card.Own?actors.LocalPlayer:
+            card.ActorIndex is >0 and <400 && card.ActorIndex<actors.Length?actors[card.ActorIndex] as IPlayerCharacter:null;
+        if(Same(current))return current;
+        if(card.Own)return null;
+        var other=actors.SearchById(card.ObjectId) as IPlayerCharacter;
+        return Same(other)?other:null;
+    }
+    int receivedCutIns,drawnCutIns;
+    string IncomingReport=>$"Incoming cut-ins • {receivedCutIns} received, {drawnCutIns} drawn (including private replays). "+
+        (!prefs.Live || !prefs.Overlays?"Enable live previews and pop-ups.":live.RemoteStatus);
+
+    void Replay(Card card){
+        if(card.Own || card.Item.Mood<0 || muted.Contains(card.Speaker)){notice="No eligible cut-in.";return;}
+        if(!prefs.Live || !prefs.Overlays){notice="Enable live previews and pop-ups.";return;}
+        var who=PortraitPlayer(card);
+        if(who==null || (card.Path=="Snowcloak"? !prefs.Snow || !snow.Paired(who.ObjectIndex) : Receiver(who)==null)){
+            notice="The original speaker must be nearby and synced.";return;
+        }
+        // Reuse the portrait queue only. Never republish, cache an image, print
+        // another feed line or replay the original speech or sound.
+        var post=card with {Item=card.Item with {Art=null},ActorIndex=who.ObjectIndex};
+        marquee.Add(post,Environment.TickCount64,prefs.Slots,(long)(prefs.Duration*1000),true,false,
+            new SpeakerKey(card.ObjectId,card.World,card.Speaker));
+        notice="Replaying the portrait on this PC. Nothing sent.";
     }
     void Tick(IFramework _){
         // Only the framework thread reads Dalamud's window handle.
@@ -254,7 +290,10 @@ public sealed partial class Plugin : IDalamudPlugin {
                 Add(new(Speaker,"Local preview",item,true));
             }
         }
-        else Add(new(Speaker,"Local preview",item,true));
+        else {
+            Add(new(Speaker,"Local preview",item,true));
+            CommandNote($"Local cut-in only. With Snowcloak enabled, /pso2chat share ci{item.Mood+1} {item.Angle} shares with eligible pairs.");
+        }
     }
     void Add(Card card,long? received=null){
         long audioSession=received??popupAudio.Capture();
@@ -270,6 +309,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         PostInlineArt(card);
         var speaker=new SpeakerKey(card.ObjectId,card.World,card.Speaker);
         bool portrait=prefs.Live && card.Item.Mood>=0 && speaker.IsValid;
+        if(!card.Own && card.Item.Mood>=0)receivedCutIns++;
         // Keep speech available for both sides, even with a cut-in.
         if((EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
             var from=new SpeechSource(card.Speaker,card.World,card.Own);
@@ -303,6 +343,9 @@ public sealed partial class Plugin : IDalamudPlugin {
         if(item.Art!=null && Encoding.UTF8.GetByteCount(item.Text)>255){notice="Shorten the caption to 255 UTF-8 bytes.";return false;}
         if(!Ready(item))return false;
         if(!prefs.Snow||!snow.Ready||actors.LocalPlayer==null){notice="Snowcloak sharing is unavailable.";return false;}
+        if(snow.CooldownMs is >0 and var wait){
+            notice=$"Wait {Math.Ceiling(wait/1000d):0} s before sharing again. Nothing sent.";return false;
+        }
         if(!snow.Send(Protocol.Pack(item,DateTimeOffset.UtcNow.ToUnixTimeSeconds()))){
             notice="No update sent. Check Snowcloak or wait a few seconds.";return false;
         }

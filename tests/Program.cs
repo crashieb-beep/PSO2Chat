@@ -3,6 +3,33 @@ using System.Text;
 using System.Numerics;
 static void Check(bool ok,string test){if(!ok)throw new InvalidOperationException(test);}
 ChestChecks.Run();
+{
+    var remote=new SpeakerKey(1234,17,"Test Player");
+    Check(PortraitMatch.Identity(remote,false,42,1234,17,"Test Player"),"Current remote actor");
+    Check(!PortraitMatch.Identity(remote,false,42,4567,17,"Test Player"),"Reused object index");
+    Check(!PortraitMatch.Identity(remote,false,42,1234,18,"Test Player"),"Same name on another world");
+    Check(!PortraitMatch.Identity(remote,false,42,1234,17,"Other Player"),"Changed name");
+    Check(!PortraitMatch.Identity(remote,false,0,1234,17,"Test Player"),"Cannot borrow self");
+    Check(!PortraitMatch.Identity(remote,false,443,1234,17,"Test Player"),"Cannot use portrait clones");
+    Check(PortraitMatch.Identity(remote,true,0,1234,17,"Test Player"),"Local actor");
+    var order=PortraitMatch.Order.ToArray();
+    Check(order[0]==3 && order.Order().SequenceEqual(Enumerable.Range(0,8)),"Matched slot policy");
+    var rows=new Dictionary<(int,ushort,byte),uint>{{(1,101,2),80},{(1,203,1),210},{(0,101,2),97}};
+    Check(PortraitMatch.RemoteItem(rows,1,101,2,203,1,true,out var fb)==80&&!fb,"Visible top wins");
+    Check(PortraitMatch.RemoteItem(rows,1,101,9,203,1,true,out fb)==210&&fb,"Unknown top uses own compatible base");
+    Check(PortraitMatch.RemoteItem(rows,1,101,9,203,1,false,out fb)==0&&fb,"No incompatible base item");
+    Check(PortraitMatch.RemoteItem(rows,0,101,9,203,1,true,out fb)==0&&fb,"Unknown hat does not use body row");
+    Check(PortraitMatch.RemoteItem(rows,0,0,0,101,2,true,out fb)==0&&!fb,"Hidden head stays hidden");
+    var sample=new Marquee<Message>();
+    var cut=new Message("",1,null,Angle:2);
+    var rx=Protocol.Unpack(Protocol.Pack(cut,1234567890),1234567891,out _)!;
+    sample.Add(rx,1000,8,4500,true,false,remote);
+    var firstView=sample.Slots[0]!;
+    Check(firstView.TryStartPortrait(4250)&&firstView.Until==8750,"Remote redraw preserves lifetime");
+    sample.Add(rx,4650,8,4500,true,false,remote);
+    Check(sample.Slots.Count(v=>v!=null)==1 && sample.Slots[0]!=firstView,"Local replay replaces existing portrait");
+    Console.WriteLine("Remote identity, native slot order, modded equipment and redraw checks passed.");
+}
 var soft=new PortraitLighting();
 var original=PortraitLighting.Original;
 Check(soft.Fill<original.Fill && soft.Main<original.Main && soft.Horizontal==0 && soft.Vertical==original.Vertical,"Softer central portrait light");
@@ -306,6 +333,15 @@ Console.WriteLine("450 camera placements and 14 portrait crops passed.");
     }
     Check(!InlineLayout.TryFit(lines,new(0,36),new(180,120),new(128,64),out _,out _),"Scrolled picture uses fallback");
     Console.WriteLine("Inline Symbol Art bounds, scaling, wrapping and fallback checks passed.");
+}
+{
+    var posts=new Throttle();
+    Check(posts.Allow("one","a",1000,true) && posts.Allow("one","b",1001,true),"Coalesced valid cut-ins");
+    Check(!posts.Allow("one","a",2000,true),"Duplicate state never replays");
+    Check(posts.Allow("one","c",3001,true) && posts.Allow("one","d",5500,true) && posts.Allow("one","e",7900,true),"Valid jitter");
+    Check(!posts.Allow("one","f",9000,true) && posts.Limited==1,"Keep speaker burst cap");
+    Check(posts.Allow("one","g",11000,true),"Expired burst window");
+    Console.WriteLine("Incoming burst, network timing and duplicate tests passed.");
 }
 var spam=new Throttle();
 Check(spam.Allow("one","a",1000) && !spam.Allow("one","b",2000) && !spam.Allow("one","a",4600) && spam.Allow("one","b",5000),"Rate and replay");

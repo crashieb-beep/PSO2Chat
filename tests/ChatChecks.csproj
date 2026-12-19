@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../audio/*.wav" LogicalName="SignalChat.Audio.%(Filename)%(Extension)"/>
-    <Compile Include="Program.cs;PopupChecks.cs;../PopupAudio.cs;ChatInputChecks.cs;SpeechChecks.cs;../Speech.cs;../NativeMatches.cs;NativeChecks.cs;../BalloonText.cs;../BalloonShape.cs;BalloonChecks.cs;../ChatInput.cs;../ChatButtonLayout.cs;../Marquee.cs;../CutInLayout.cs;../InlineLayout.cs;../ChestTracking.cs;../PortraitMath.cs;ChestChecks.cs;../PortraitLighting.cs;../WebPicture.cs;../ArtCode.cs;../Protocol.cs;../ImageInput.cs"/>
+    <Compile Include="Program.cs;../PortraitMatch.cs;PopupChecks.cs;../PopupAudio.cs;ChatInputChecks.cs;SpeechChecks.cs;../Speech.cs;../NativeMatches.cs;NativeChecks.cs;../BalloonText.cs;../BalloonShape.cs;BalloonChecks.cs;../ChatInput.cs;../ChatButtonLayout.cs;../Marquee.cs;../CutInLayout.cs;../InlineLayout.cs;../ChestTracking.cs;../PortraitMath.cs;ChestChecks.cs;../PortraitLighting.cs;../WebPicture.cs;../ArtCode.cs;../Protocol.cs;../ImageInput.cs"/>
     <PackageDownload Include="PhotoSauce.NativeCodecs.Libwebp" Version="[1.6.0-preview1]" Condition="'$(WebPDir)'==''" />
     <None Include="$(NuGetPackageRoot)/photosauce.nativecodecs.libwebp/1.6.0-preview1\runtimes\win-x64\native\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'==''" />
     <None Include="$(WebPDir)\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'!=''" />

@@ -3,7 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>PSO2Chat</AssemblyName>
     <RootNamespace>SignalChat</RootNamespace>
-    <Version>0.4.10</Version>
+    <Version>0.4.11</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>none</DebugType>
@@ -13,7 +13,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="ArtCode.cs;ChatInput.cs;ChatCommands.cs;ChatButtonLayout.cs;ChatButton.cs;Backdrops.cs;LivePortraits.cs;PortraitMath.cs;PortraitLighting.cs;SymbolDisplay.cs;Speech.cs;NativeMatches.cs;NativeBubbles.cs;SpeechDisplay.cs;BalloonText.cs;BalloonShape.cs;BalloonPainter.cs;PopupAudio.cs;ShoulderChat.cs;RelayClient.cs;RelayIntegration.cs;PlayerAnchors.cs;ChestTracking.cs;PortraitBones.cs;PortraitCheck.cs;InlineArt.cs;InlineLayout.cs;Marquee.cs;CutIn.cs;CutInLayout.cs;ImageInput.cs;Interface.cs;Pictures.cs;Plugin.cs;Protocol.cs;SnowBridge.cs;WebPicture.cs"/>
+    <Compile Include="ArtCode.cs;ChatInput.cs;ChatCommands.cs;ChatButtonLayout.cs;ChatButton.cs;Backdrops.cs;LivePortraits.cs;PortraitMatch.cs;PortraitMath.cs;PortraitLighting.cs;SymbolDisplay.cs;Speech.cs;NativeMatches.cs;NativeBubbles.cs;SpeechDisplay.cs;BalloonText.cs;BalloonShape.cs;BalloonPainter.cs;PopupAudio.cs;ShoulderChat.cs;RelayClient.cs;RelayIntegration.cs;PlayerAnchors.cs;ChestTracking.cs;PortraitBones.cs;PortraitCheck.cs;InlineArt.cs;InlineLayout.cs;Marquee.cs;CutIn.cs;CutInLayout.cs;ImageInput.cs;Interface.cs;Pictures.cs;Plugin.cs;Protocol.cs;SnowBridge.cs;WebPicture.cs"/>
     <PackageDownload Include="PhotoSauce.NativeCodecs.Libwebp" Version="[1.6.0-preview1]" Condition="'$(WebPDir)'==''" />
     <None Include="$(NuGetPackageRoot)/photosauce.nativecodecs.libwebp/1.6.0-preview1\runtimes\win-x64\native\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'==''" />
     <None Include="$(WebPDir)\webp.dll" Link="webp.dll" CopyToOutputDirectory="PreserveNewest" Condition="'$(WebPDir)'!=''" />

@@ -114,11 +114,26 @@ public sealed class Throttle {
     readonly Dictionary<string,long> seen=new(StringComparer.Ordinal);
     readonly Dictionary<string,long> speakers=new(StringComparer.Ordinal);
     readonly Queue<long> total=new();
-    public bool Allow(string speaker,string nonce,long timeMs){
+    // Only authenticated Snowcloak cut-ins can arrive in a provider batch.
+    // Keep the global limit, TTL, nonce and per-speaker burst limit independent.
+    readonly Dictionary<string,Queue<long>> bursts=new(StringComparer.Ordinal);
+    public int Limited {get;private set;}
+    public bool Allow(string speaker,string nonce,long timeMs,bool verifiedCutIn=false){
         while(total.TryPeek(out var first) && timeMs-first>=10000)total.Dequeue();
-        if(total.Count>=16 || (speakers.TryGetValue(speaker,out long prev)&&timeMs-prev<2500))return false;
         if(seen.Count>0)foreach(var k in seen.Where(x=>timeMs-x.Value>=35000).Select(x=>x.Key).ToArray())seen.Remove(k);
-        if(!seen.TryAdd(speaker+"|"+nonce,timeMs))return false;
+        string id=speaker+"|"+nonce;
+        if(seen.ContainsKey(id))return false;
+        if(total.Count>=16){Limited++;return false;}
+        if(verifiedCutIn){
+            if(!bursts.TryGetValue(speaker,out var recent)){
+                foreach(var s in bursts.Where(b=>timeMs-b.Value.Last()>=10000).Select(b=>b.Key).ToArray())bursts.Remove(s);
+                bursts[speaker]=recent=new();
+            }
+            while(recent.TryPeek(out var oldest) && timeMs-oldest>=10000)recent.Dequeue();
+            if(recent.Count>=5){Limited++;return false;}
+            recent.Enqueue(timeMs);
+        }else if(speakers.TryGetValue(speaker,out long prev)&&timeMs-prev<2500){Limited++;return false;}
+        seen.Add(id,timeMs);
         if(speakers.Count>256)speakers.Clear();
         speakers[speaker]=timeMs;total.Enqueue(timeMs);return true;
     }

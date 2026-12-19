@@ -19,7 +19,7 @@ public sealed class SnowBridge : IDisposable
     const int Permissions=1|16|32; // ReadPairData, TransmitExtensionData, ReceiveExtensionData
     const int MaxBytes=4096;
     readonly IDalamudPluginInterface pi;
-    readonly Action<ushort,string> receive;
+    readonly Func<ushort,string,bool> receive;
     readonly string name;
     readonly string token=Guid.NewGuid().ToString("N");
     readonly ICallGateSubscriber<(int,int)> version;
@@ -30,7 +30,12 @@ public sealed class SnowBridge : IDisposable
     readonly ICallGateSubscriber<string,string,ushort,string> resolve;
     readonly ICallGateSubscriber<string,string,string,bool> publish;
     ICallGateSubscriber<string,ushort,string,object>? updates;
-    readonly Queue<(string Uid,ushort Index,string Data,long Received)> incoming=new();
+    ICallGateSubscriber<string,object>? state;
+    record struct Pending(string Uid,ushort Index,string Data,long Received,long Due);
+    readonly Queue<Pending> incoming=new();
+    public int Checked {get;private set;}
+    public int Missed {get;private set;}
+    public int CooldownMs=>(int)Math.Clamp(nextSend-Environment.TickCount64,0,int.MaxValue);
     bool subscribed,registered,enabled,disposed;
     volatile bool accepting;
     long nextCheck, nextSend;
@@ -38,7 +43,7 @@ public sealed class SnowBridge : IDisposable
     public bool Ready { get; private set; }
     public string Status { get; private set; }="Snowcloak sharing is off.";
 
-    public SnowBridge(IDalamudPluginInterface pi,Action<ushort,string> receive)
+    public SnowBridge(IDalamudPluginInterface pi,Func<ushort,string,bool> receive)
     {
         this.pi=pi;
         this.receive=receive;
@@ -69,15 +74,27 @@ public sealed class SnowBridge : IDisposable
             catch { Wait("Snowcloak is unavailable. Retrying.",now+6000); }
         }
         if(!Ready)return;
-        for(int i=0;i<12;i++)
+        int count;
+        lock(incoming)count=Math.Min(12,incoming.Count);
+        for(int i=0;i<count && Ready;i++)
         {
-            (string Uid,ushort Index,string Data,long Received) item;
+            Pending item;
             lock(incoming) if(!incoming.TryDequeue(out item))break;
-            if(now-item.Received>5000 || !Matches(item.Index,item.Uid))continue;
-            try { receive(item.Index,item.Data); }
-            catch { Status="Skipped an unreadable cut-in."; }
-            if(!Ready)break;
+            if(now-item.Received>2300){Missed++;continue;}
+            if(now<item.Due){Retry(item);continue;}
+            var match=Match(item.Index,item.Uid);
+            if(match==PairState.Reject){Missed++;continue;}
+            if(match==PairState.Loading){Retry(item with {Due=now+125});continue;}
+            try {
+                if(receive(item.Index,item.Data))Checked++;
+                else Retry(item with {Due=now+125});
+            }
+            catch { Missed++;Status="Skipped an unreadable cut-in."; }
         }
+    }
+
+    void Retry(Pending item){
+        lock(incoming)if(accepting && incoming.Count<48)incoming.Enqueue(item);
     }
 
     void Check(long now)
@@ -119,13 +136,19 @@ public sealed class SnowBridge : IDisposable
         if(g.TryGetProperty("maxBytesPerPlugin",out var bytes) && bytes.TryGetInt32(out int max))
             limit=Math.Clamp(max,0,MaxBytes);
         if(g.TryGetProperty("minPushIntervalMs",out var ms) && ms.TryGetInt32(out int min))
-            // Match the per-speaker receive throttle. Faster posts can vanish on peers.
-            interval=Math.Max(2500,min);
+            // Respect the provider's send limit even when its notifications bunch up.
+            interval=Math.Max(2000,min);
         if(!subscribed)
         {
             updates=pi.GetIpcSubscriber<string,ushort,string,object>(Prefix+"Plugin."+key+"."+token+".ExtensionDataApplied");
             updates.Subscribe(Enqueue);
             subscribed=true;
+            // Recent V1 providers can signal a fresh state during redraw without
+            // repeating the older applied callback. Either event is sufficient.
+            try {
+                state=pi.GetIpcSubscriber<string,object>(Prefix+"Plugin."+key+"."+token+".ExtensionRemoteDataStateChanged");
+                state.Subscribe(OnState);
+            } catch {state=null;}
         }
         accepting=true;
         Ready=true;
@@ -136,6 +159,22 @@ public sealed class SnowBridge : IDisposable
         => obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(property,out var e) && e.ValueKind==JsonValueKind.True;
 
     // A callback can run on a worker. It must not touch game objects or invoke caller code.
+    void OnState(string json){
+        if(!accepting || string.IsNullOrEmpty(json) || json.Length>32768)return;
+        try {
+            using var doc=JsonDocument.Parse(json,new JsonDocumentOptions{MaxDepth=6});
+            var e=doc.RootElement;
+            if(e.ValueKind!=JsonValueKind.Object ||
+                !e.TryGetProperty("availability",out var a) || a.ValueKind!=JsonValueKind.Number ||
+                !a.TryGetInt32(out int availability) || availability!=1 ||
+                !e.TryGetProperty("objectIndex",out var i) || i.ValueKind!=JsonValueKind.Number ||
+                !i.TryGetUInt16(out var index) ||
+                !e.TryGetProperty("uid",out var u) || u.ValueKind!=JsonValueKind.String ||
+                !e.TryGetProperty("data",out var d) || d.ValueKind!=JsonValueKind.String)return;
+            Enqueue(u.GetString()!,index,d.GetString()!);
+        } catch(JsonException){ /* A malformed state is not a post. */ }
+    }
+
     void Enqueue(string uid,ushort index,string payload)
     {
         if(!accepting || index is 0 or ushort.MaxValue || string.IsNullOrWhiteSpace(uid) || uid.Length>128 ||
@@ -143,27 +182,32 @@ public sealed class SnowBridge : IDisposable
         lock(incoming)
         {
             if(!accepting || incoming.Count>=48)return;
-            incoming.Enqueue((uid,index,payload,Environment.TickCount64));
+            foreach(var queued in incoming)
+                if(queued.Index==index && queued.Uid==uid && queued.Data==payload)return;
+            long now=Environment.TickCount64;
+            incoming.Enqueue(new(uid,index,payload,now,now));
         }
     }
 
-    public bool Paired(ushort index) => Matches(index,null);
-    bool Matches(ushort index,string? eventUid)
+    enum PairState { Reject, Loading, Confirmed }
+    public bool Paired(ushort index) => Match(index,null)==PairState.Confirmed;
+    PairState Match(ushort index,string? eventUid)
     {
-        if(!Ready || disposed || index is 0 or ushort.MaxValue)return false;
+        if(!Ready || disposed || index is 0 or ushort.MaxValue)return PairState.Reject;
         try
         {
             string json=resolve.InvokeFunc(name,token,index);
-            if(string.IsNullOrWhiteSpace(json))return false;
+            if(string.IsNullOrWhiteSpace(json) || json=="null")return PairState.Loading;
             using var doc=JsonDocument.Parse(json);
             var pair=doc.RootElement;
             if(!True(pair,"isVisible") || !True(pair,"isOnline") ||
                !pair.TryGetProperty("isPaused",out var paused) || paused.ValueKind!=JsonValueKind.False ||
-               !pair.TryGetProperty("objectIndex",out var id) || !id.TryGetUInt16(out var current) || current!=index)return false;
+               !pair.TryGetProperty("objectIndex",out var id) || !id.TryGetUInt16(out var current) || current!=index)return PairState.Reject;
             string? uid=pair.GetProperty("uid").GetString();
-            return !string.IsNullOrEmpty(uid) && (eventUid==null || string.Equals(eventUid,uid,StringComparison.Ordinal));
+            return !string.IsNullOrEmpty(uid) && (eventUid==null || string.Equals(eventUid,uid,StringComparison.Ordinal))
+                ?PairState.Confirmed:PairState.Reject;
         }
-        catch {return false;}
+        catch {return PairState.Reject;}
     }
 
     public bool Send(string payload)
@@ -195,6 +239,8 @@ public sealed class SnowBridge : IDisposable
         if(subscribed)
         {
             try{updates?.Unsubscribe(Enqueue);}catch{ /* provider may already be gone */ }
+            try{state?.Unsubscribe(OnState);}catch{ /* provider may already be gone */ }
+            state=null;
             subscribed=false;
             updates=null;
         }

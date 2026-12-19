@@ -36,6 +36,9 @@ public sealed partial class Plugin {
             public PortraitLighting? AppliedLighting;
             public bool Setup;
             public bool Visible;
+            public bool UsedFallbackGear;
+            public long Opened;
+            public bool Displayed;
             public float Front;
             public readonly ChestTracking Tracking=new();
             public PortraitSample? Sample;
@@ -43,11 +46,18 @@ public sealed partial class Plugin {
 
         readonly View?[] views=new View?[8];
         readonly Marquee<Card>.Slot?[] skipped=new Marquee<Card>.Slot?[8];
+        readonly Marquee<Card>.Slot?[] retried=new Marquee<Card>.Slot?[8];
         readonly Backdrops backgrounds=new(textures);
         readonly long[] available=new long[8];
         readonly Dictionary<(int Slot,ushort Set,byte Variant),uint> items=new();
         bool blocked;
         public string Status {get;private set;}="Choose an expression and select Preview.";
+        public string RemoteStatus {get;private set;}="No incoming portrait yet.";
+
+        void Report(Marquee<Card>.Slot post,string reason){
+            Status=reason;
+            if(!post.Value.Own)RemoteStatus=reason;
+        }
         static readonly byte[] Expressions=[1,2,16,7,17,6,1,14,18];
         public static readonly Version? ToolVersion=typeof(CharaViewPortrait).Assembly.GetName().Version;
         public static readonly bool Supported=ToolVersion==new Version(7,58,1,9564);
@@ -79,9 +89,8 @@ public sealed partial class Plugin {
             ClientFramework.Instance()!=null && OffscreenRenderingManager.Instance()!=null && RenderTargetManager.Instance()!=null;
 
         IPlayerCharacter? Resolve(Card sender){
-            var who=sender.Own?actors.LocalPlayer:actors.SearchById(sender.ObjectId) as IPlayerCharacter;
-            if(who==null || who.Address==0 || who.ObjectIndex>=400 || who.GameObjectId!=sender.ObjectId ||
-                who.HomeWorld.RowId!=sender.World || who.Name.TextValue!=sender.Speaker)return null;
+            var who=plugin.PortraitPlayer(sender);
+            if(who==null)return null;
             var source=(Character*)who.Address;
             return source->ModelContainer.ModelCharaId==0 && source->DrawObject!=null && source->IsReadyToDraw()?who:null;
         }
@@ -120,6 +129,7 @@ public sealed partial class Plugin {
             var source=(Character*)who.Address;
             CharaViewModelData md=default;
             md.CopyFromCharacter(source);
+            var original=md;
             // Character.DrawData can hold the base appearance even when the
             // visible model uses different gear, stains and customization.
             var human=VisibleHuman(source);
@@ -144,10 +154,22 @@ public sealed partial class Plugin {
             for(int i=0;i<Slots.Length;i++){
                 var model=md.EquipmentModelIds[i];
                 uint row=0;
-                if(model.Id!=0 && !items.TryGetValue((i,model.Id,model.Variant),out row)){
-                    if(who.ObjectIndex==0)continue;
-                    if(i==1 || i==0 && !md.HeadgearHidden)return false;
-                }
+                if(who.ObjectIndex!=0){
+                    var priorModel=original.EquipmentModelIds[i];
+                    bool compatible=(i!=0 || !original.HeadgearHidden) &&
+                        original.CustomizeData.Race==md.CustomizeData.Race &&
+                        original.CustomizeData.Sex==md.CustomizeData.Sex;
+                    row=PortraitMatch.RemoteItem(items,i,model.Id,model.Variant,priorModel.Id,priorModel.Variant,
+                        compatible,out var fallback);
+                    if(fallback){
+                        v.UsedFallbackGear=true;
+                        model=row==0?default:priorModel;
+                        if(i==0){
+                            outfit->HeadgearHidden=row==0;
+                            outfit->VisorClosed=row!=0 && original.VisorClosed;
+                        }
+                    }
+                }else if(model.Id!=0 && !items.TryGetValue((i,model.Id,model.Variant),out row))continue;
                 int slot=Slots[i];
                 if(who.ObjectIndex==0 && modelByItem.TryGetValue(outfit->ItemIds[slot],out var prior) &&
                    prior==(model.Id,model.Variant))row=outfit->ItemIds[slot];
@@ -166,10 +188,11 @@ public sealed partial class Plugin {
         }
         nint Occupant(int id)=>actors.Length>440+id ? actors.GetObjectAddress(440+id) : 0;
 
-        int FindSlot(bool local,long now){
+        int FindSlot(long now){
             var manager=OffscreenRenderingManager.Instance();
             if(manager==null)return -1;
-            ReadOnlySpan<int> order=local?[3,0,2,4,7,6,5,1]:[7,6,5,3,4,2,1,0];
+            // Prefer the same preview slots that work for a local cut-in.
+            var order=PortraitMatch.Order;
             // This client keeps camera objects even for idle slots. Check the
             // actual preview actor and game windows, then track the camera in use.
             foreach(int i in order){
@@ -345,54 +368,101 @@ public sealed partial class Plugin {
         }
         public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect,out bool small,out PortraitSample? sample){
             texture=default;aspect=1;small=false;sample=null;
-            if(blocked || views[i] is not {Visible:true} v || v.Post!=post ||
-               !Safe() || Reserved(v.Id) || !SameCamera(v) || !Bound(v) || v.Owner==0 || Occupant(v.Id)!=v.Owner)return false;
+            if(blocked || views[i] is not {Visible:true} v || v.Post!=post)return false;
+            if(!Safe() || Reserved(v.Id) || !SameCamera(v) || !Bound(v) || v.Owner==0 || Occupant(v.Id)!=v.Owner){
+                if(!post.Value.Own)RemoteStatus="Portrait slot unavailable.";
+                return false;
+            }
             var rt=RenderTargetManager.Instance()->GetCharaViewTexture((uint)v.Id);
-            if(rt==null || rt->D3D11ShaderResourceView==null || rt->ActualHeight==0 || rt->ActualWidth==0)return false;
+            if(rt==null || rt->D3D11ShaderResourceView==null || rt->ActualHeight==0 || rt->ActualWidth==0){
+                if(!post.Value.Own)RemoteStatus="Waiting for the portrait texture.";
+                return false;
+            }
             texture=new ImTextureID((nint)rt->D3D11ShaderResourceView);
             aspect=(float)rt->ActualWidth/rt->ActualHeight;
             small=v.Model.CustomizeData.Race==3;
             sample=v.Sample;
-            Status="Cut-in playing.";
+            v.Displayed=true;Status="Cut-in playing.";
+            if(!post.Value.Own)RemoteStatus=v.UsedFallbackGear?"Cut-in playing with fallback gear.":Status;
             return true;
         }
 
         public void Update(bool enabled,Marquee<Card> posts,long now,PortraitLighting lighting){
             if(blocked || !enabled || !posts.Slots.Any(s=>s?.Value.Item.Mood>=0)){
-                CloseAll();Array.Clear(skipped);return;
+                if((blocked || !enabled) && posts.Slots.Any(s=>s!=null && !s.Value.Own && s.Value.Item.Mood>=0))
+                    RemoteStatus=blocked?"Portrait rendering paused.":"Portrait display unavailable.";
+                CloseAll();Array.Clear(skipped);Array.Clear(retried);return;
             }
+            bool remote=posts.Slots.Any(s=>s!=null && !s.Value.Own && s.Value.Item.Mood>=0);
             try{
-                if(!Supported){Status="Live portraits need a build for this version of the game tools.";return;}
-                if(!Safe()){CloseAll();Status="Paused during a scene change or game portrait.";return;}
+                if(!Supported){
+                    Status="Live portraits need a build for this version of the game tools.";
+                    if(remote)RemoteStatus=Status;
+                    return;
+                }
+                if(!Safe()){
+                    CloseAll();Status="Paused during a scene change or game portrait.";
+                    if(remote)RemoteStatus=Status;
+                    return;
+                }
                 for(int i=0;i<8;i++){
                     var post=posts.Slots[i];
                     if(views[i] is {} old && (post==null || !post.CanRenderPortrait(now) || Reserved(old.Id)))Close(i);
                     if(skipped[i]!=post)skipped[i]=null;
+                    if(retried[i]!=post)retried[i]=null;
                     if(blocked || post==null || !post.CanRenderPortrait(now) || skipped[i]!=null || post.Value.Item.Mood<0)continue;
                     var who=Resolve(post.Value);
-                    if(who==null){Close(i);Status="Waiting for a visible player.";continue;}
+                    if(who==null){Close(i);if(!blocked)Report(post,"Waiting for a visible player.");continue;}
+                    // A sync redraw can temporarily expose incomplete customization.
+                    // Wait inside the existing setup deadline, before native allocation.
+                    if(!post.Value.Own && views[i]?.Post!=post){
+                        var human=VisibleHuman((Character*)who.Address);
+                        if(human==null || human->Customize.Race is <1 or >8 || human->Customize.Sex>1){
+                            Close(i);
+                            if(!blocked)Report(post,"Waiting for the speaker's appearance.");
+                            continue;
+                        }
+                    }
                     if(views[i] is {} active && active.Post!=post){
                         // Refresh in place, preserving the camera, actor and mod
                         // collection. Recreate only if the speaker or gear changed.
                         if(active.Post.Speaker is {} key && post.Speaker==key && Matches(active,who)){
-                            active.Post=post;
+                            active.Post=post;active.Opened=now;active.Displayed=false;
                             active.Changed=true;
                             active.Visible=false;
                             active.Settled=Math.Min(active.Settled,5);
                         }else Close(i);
                     }
+                    if(blocked)break;
+                    // At most one fresh attempt for a stalled remote render. Do
+                    // not evict a visible portrait or touch a native slot we lost.
+                    if(!post.Value.Own && views[i] is {Displayed:false,Setup:true} stalled &&
+                       retried[i]!=post && now-stalled.Opened>=2100 && now-post.Start<3700 &&
+                       stalled.Owner!=0 && Occupant(stalled.Id)==stalled.Owner && SameCamera(stalled) &&
+                       (stalled.Bound==null || Bound(stalled)) && FindSlot(now)>=0){
+                        retried[i]=post;
+                        Close(i);
+                        if(blocked)break;
+                    }
                     if(views[i]==null){
-                        var id=FindSlot(post.Value.Own,now);
-                        if(id<0){Status="Waiting for a free portrait slot.";continue;}
-                        var next=views[i]=new View(id,i,post);
-                        if(!Open(next,who)){Close(i);skipped[i]=post;Status="Appearance unavailable.";continue;}
+                        var id=FindSlot(now);
+                        if(id<0){Report(post,"Waiting for a free portrait slot.");continue;}
+                        var next=views[i]=new View(id,i,post){Opened=now};
+                        if(!Open(next,who)){Close(i);skipped[i]=post;Report(post,"Appearance unavailable.");continue;}
                     }
                     var view=views[i]!;
-                    if(!Render(view,now,who,lighting)){Close(i);skipped[i]=post;if(!blocked)Status="Portrait slot changed. Close other game previews and retry.";continue;}
-                    if(!view.Visible)Status="Preparing the speaker…";
+                    if(!Render(view,now,who,lighting)){
+                        Close(i);skipped[i]=post;
+                        if(!blocked)Report(post,"Portrait slot changed. Close other game previews and retry.");
+                        continue;
+                    }
+                    if(!view.Visible)Report(post,view.Owner==0?"Waiting for the portrait actor.":
+                        view.Preview->State!=6?"Waiting for the portrait to load.":
+                        view.Settled==0?"Waiting for the model to draw.":"Preparing the speaker…");
                 }
             }catch(Exception ex){
                 blocked=true;Status="Previews paused after a render error.";
+                if(remote)RemoteStatus=Status;
                 log.Warning(ex,"Stopping live portraits");
                 CloseAll();
             }
@@ -407,7 +477,7 @@ public sealed partial class Plugin {
                     nint current=Occupant(v.Id);
                     if(current!=v.Owner || !SameCamera(v) || ClientFramework.Instance()==null || !client.IsLoggedIn){
                         Restore(v,false);
-                        blocked=true;Status="Live previews paused because a game window took the slot.";
+                        blocked=true;Report(v.Post,"Live previews paused because a game window took the slot.");
                         log.Warning("Lost native portrait ownership. Quarantining it until game exit.");
                         return;
                     }

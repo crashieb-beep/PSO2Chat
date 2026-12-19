@@ -4,7 +4,7 @@
 
 Send a favorite picture, react with a cut-in, or deliberately combine both in one post. PSO2 Chat is one Dalamud plugin with its own session history and optional sharing.
 
-**0.4.10 preview · Dalamud API 15**
+**0.4.11 preview · Dalamud API 15**
 Live portraits are experimental and off by default. The build and offline tests passed. In-game framing, portrait slot handoff and cross-player delivery still need live validation. Enable live previews only if you accept the risk of client instability.
 
 ## Install
@@ -19,13 +19,18 @@ https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/main/repo.json
 
 [Release files and checksums](https://github.com/crashieb-beep/PSO2Chat/releases)
 
-## Updating to 0.4.10
+## Updating to 0.4.11
 
-Version 0.4.10 checks for player bubbles created while the game is running, including short Party messages. It also recognizes long lines that FFXIV has shortened with an ellipsis. This is a local display change. You can update independently of the speaker.
+This update fixes incoming cut-ins that could show a feed entry without a portrait. A missing gear match no longer cancels the entire portrait. Snowcloak delivery now handles player redraws and distinct messages arriving close together. A repeat from the same speaker refreshes their existing portrait. The sender may still need to wait for Snowcloak’s cooldown.
+
+1. On both PCs, turn on **Live character previews**, **pop-ups** and **Snowcloak extension**. Check that Snowcloak is ready and the other player is visible.
+2. For a shared test, have one person type `/pso2chat share ci2 1`. This sends to all eligible Snowcloak pairs. A bare `/ci2 1` is local unless **Broadcast /ci commands to all eligible Snowcloak pairs** is enabled.
+3. The receiver can use **Replay locally** on the received post. The original synced player must still be in view. Use `/pso2chat status` to compare how many cut-ins arrived and how many portraits drew at least one frame. A refresh that arrives before setup finishes may replace the first portrait before it draws.
+4. Wait at least three seconds or for the indicated cooldown, then reverse roles.
 
 **Check your selected FFXIV channel before typing.** With text, `/toge` and `/moya` now post to that channel. Earlier builds treated those shortcuts as previews. For a private test, use `/pso2chat preview toge Hello` or `/pso2chat preview moya Hmm`. The buttons in Speech channels also stay private.
 
-Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.10. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
+Use Dalamud's plugin updater on **both PCs**. The repository address is unchanged. Run `/pso2chat status` to confirm 0.4.11. Earlier versions used the same version number for several test builds. The old repository build could reject a valid game background while starting a portrait and did not understand the current private preview syntax.
 
 Type `/pso2chat test` and choose **Enable and test locally** if prompted. This requests a private, silent smile, ignoring your draft, pictures and broadcast switches. Check the local result in game chat. A drawn frame means the renderer submitted the cut-in. Check its appearance on screen too. Close game portrait and try-on windows if the slots are busy. Live portraits remain opt-in and pause on incompatible game tools.
 
@@ -76,6 +81,8 @@ For pictures in the normal game chat log, turn on **Show Symbol Art inside FFXIV
 
 ## Live cut-ins
 
+If a friend's post appears in **Chat** but the portrait is missing, select **Replay locally** next to the expression while the same synced player is nearby. A replay uses the current character appearance and original expression and angle. It sends nothing and does not duplicate the post. Run `/pso2chat status` to see received and drawn counts and the latest remote portrait status. These local counters include no names or message text. If an equipped model has no matching game item, the preview can use that speaker's compatible base item or omit that slot.
+
 Version 0.4.1 measures the speaker's upper chest, head and eyes in the private portrait, then keeps the camera anchored to the chest when expressions change. Each speaker gets an independent measurement. The crop includes space for the lower jaw and adjusts for the angled frame. Very tall custom hair and headwear may extend beyond the frame. The renderer falls back to the middle spine when the upper chest bone is missing and estimates height when the skeleton is unavailable.
 
 Open `/pso2chat settings` and select **Live character previews (experimental)**. Type `/pso2chat preview ci2 1` into the normal FFXIV chat box for a private preview, even if automatic sharing is on. If a command is already in use, type `/pso2chat ci2 1`. To share commands automatically through Snowcloak, enable both Snowcloak sharing and the separate command broadcast option. Both the short and long forms of a direct cut-in command follow the broadcast option. The examples below use direct commands.
@@ -117,7 +124,7 @@ The optional sync and relay integrations start **off**. Sending styled text in F
 
 Enable **Sharing & display → Snowcloak extension** on both clients. When Snowcloak asks, review **Read visible pair data**, **Transmit extension data** and **Receive extension data**. Once connected and granted, choose **Share with Snowcloak pairs** in Chat.
 
-Treat this as a broadcast. Never put secrets in a cut-in. Snowcloak shares latest state, so quick successive updates can replace one another. A successful local publish does not confirm receipt. The receiver checks the live object, pair identity, visibility, online state, pause state, timestamp and replay ID. The display window is 25 seconds from send time. Keep your clocks synchronized.
+Treat this as a broadcast. Never put secrets in a cut-in. Snowcloak shares the latest state. Wait for the send cooldown between attempts. PSO2 Chat reports local previews and blocked attempts. Distinct cut-ins delivered in a batch refresh the same speaker’s portrait. Duplicate notifications never replay the same accepted post. A player who is still loading gets a brief retry with a new pair check. A successful local publish does not confirm receipt. The receiver checks the live object, pair identity, visibility, online state, pause state, timestamp and replay ID. The display window is 25 seconds from send time. Keep your clocks synchronized.
 
 ### Self-hosted relay for PlayerSync and Lightless
 

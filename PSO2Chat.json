@@ -2,7 +2,7 @@
   "Author": "crashieb-beep",
   "Name": "PSO2 Chat",
   "InternalName": "PSO2Chat",
-  "AssemblyVersion": "0.4.10.0",
+  "AssemblyVersion": "0.4.11.0",
   "Punchline": "Chat with symbol art and expressive animated cut-ins.",
   "Description": "Use /pso2chat for Symbol Art, bubbles and optional live character cut-ins. With text, /toge and /moya send to the current FFXIV channel. Try /pso2chat preview toge Hello privately. Choose bubble channels and sounds in Sharing & display. Experimental live portraits can affect game stability.",
   "ApplicableVersion": "any",
@@ -13,6 +13,6 @@
     "Social",
     "Symbol Art"
   ],
-  "Changelog": "Improved player bubble replacement for both short messages and long lines shortened by FFXIV. The plugin checks live copies of player bubbles and leaves unrelated messages and NPC dialogue alone. Use /pso2chat status to see the display counters.",
+  "Changelog": "Fixes missing incoming portraits with modded gear and improves repeated Snowcloak cut-ins during redraws. Use Replay locally on a received cut-in or /pso2chat status for incoming and drawn counts. Update both players for clearer send feedback.",
   "IconUrl": "https://raw.githubusercontent.com/crashieb-beep/PSO2Chat/v0.4.4/images/icon.png"
 }

@@ -93,7 +93,10 @@ public sealed partial class Plugin {
             case "test" when rest=="":
                 RunPortraitCheck();break;
             case "status" when rest=="":
-                CommandNote($"{BuildName} • Tools {LivePortraits.ToolVersion} • Live {prefs.Live} • Pop-ups {prefs.Overlays} • Native bubble replacement {NativeState} • {live.Status}");break;
+                CommandNote($"{BuildName} • Tools {LivePortraits.ToolVersion} • Live {prefs.Live} • Pop-ups {prefs.Overlays} • Native bubble replacement {NativeState} • {live.Status}");
+                CommandNote(IncomingReport);
+                if(prefs.Snow)CommandNote($"Snowcloak • {snow.Checked} updates checked, {snow.Missed} unavailable. Rate limited • {throttle.Limited}. {snow.Status}");
+                break;
             case "relay":
                 var relayPost=input.Post(rest,out var delivery,out var errorText);
                 if(relayPost==null || delivery!=ChatInput.Delivery.Local ||

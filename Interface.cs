@@ -98,6 +98,7 @@ public sealed partial class Plugin {
             var bounds=CutIn.Draw(d,frame,card.Speaker,item,t,life,face,aspect,small,sample);
             if(bounds.End.X>bounds.Start.X){
                 occupied.Add(new(bounds.Start,bounds.End));
+                if(!card.Own && !slot.CountedFrame){slot.CountedFrame=true;drawnCutIns++;}
                 if(card.Own && ReferenceEquals(localCheck,item))checkDrawn=true;
             }
         }
@@ -116,6 +117,9 @@ public sealed partial class Plugin {
             }
         }
         if(c.Item.Mood>=0)ImGui.TextDisabled(Protocol.Poses[c.Item.Mood]+"  /  "+Protocol.Angles[c.Item.Angle-1]);
+        if(!c.Own && c.Item.Mood>=0 && !muted.Contains(c.Speaker)){
+            Same();if(ImGui.SmallButton("Replay locally"))Replay(c);
+        }
         if(c.Item.Art is {} a){
             Same();if(ImGui.SmallButton("Save symbol"))Store(a);
             Thumb(a,new(204,102));
@@ -221,7 +225,7 @@ public sealed partial class Plugin {
             RunPortraitCheck();
         }
         if(checkStatus.Length>0)ImGui.TextWrapped(checkStatus);
-        if(prefs.Live){ImGui.TextColored(Amber,live.Status);LightingOptions();}
+        if(prefs.Live){ImGui.TextColored(Amber,live.Status);ImGui.TextWrapped(IncomingReport);LightingOptions();}
         ImGui.Separator();Header("SHARING");
         bool snowOn=prefs.Snow,cues=prefs.Cues;
         if(ImGui.Checkbox("Snowcloak extension",ref snowOn)){prefs.Snow=snowOn;if(!snowOn)prefs.ShareCommands=false;Changed();}

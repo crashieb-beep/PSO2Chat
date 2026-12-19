@@ -16,6 +16,7 @@ public sealed class Marquee<T> {
         public long Start {get;}=start;
         public long Duration {get;}=until-start;
         public long PortraitStart {get;private set;}
+        public bool CountedFrame {get;set;}
         // A combined picture has its own clock from placement and can outlast
         // a failed portrait. It never flashes again when the portrait is ready.
         public long Until {get;private set;}=!waitForPortrait?until:
