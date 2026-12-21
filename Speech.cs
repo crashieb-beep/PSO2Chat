@@ -4,8 +4,8 @@ namespace SignalChat;
 
 [Flags]
 internal enum SpeechChannel {
-    None=0, Nearby=1, Group=2, Company=4, Linkshell=8, Tell=16, Plugin=32,
-    Default=Nearby|Plugin, All=Nearby|Group|Company|Linkshell|Tell|Plugin
+    None=0, Nearby=1, Group=2, Company=4, Linkshell=8, Tell=16, Plugin=32, Network=64,
+    All=Nearby|Group|Company|Linkshell|Tell|Plugin|Network, Default=All
 }
 
 internal readonly record struct SpeechSource(string Name,uint World,bool Local) {
@@ -32,10 +32,16 @@ internal sealed class SpeechFeed {
     // Standard chat channels do not reliably populate SourceKind. Use the
     // original game payload before any cosmetic name replacements.
     public static bool IsOwn(bool outgoingTell,bool incomingTell,string me,uint myWorld,
-                             string originalName,uint world,bool hasPayload){
+                             string originalName,uint world,bool hasPayload,bool localEcho=false){
         if(incomingTell)return false;
         if(outgoingTell)return true;
-        if(me.Length==0 || !string.Equals(me,originalName,StringComparison.Ordinal))return false;
+        if(me.Length==0)return false;
+        // Some local echoes omit the sender or the home world. An explicit
+        // local source can fill in missing data, never contradict a known name
+        // or world. Incoming tells and unidentified remote lines stay remote.
+        if(localEcho && myWorld!=0 && (world==0 || world==myWorld) &&
+           (originalName.Length==0 || originalName==me))return true;
+        if(!string.Equals(me,originalName,StringComparison.Ordinal))return false;
         return !hasPayload || (myWorld!=0 && world==myWorld);
     }
 

@@ -41,6 +41,12 @@ internal static class SpeechChecks {
             !SpeechFeed.IsOwn(false,false,me,34,"Local Player II",0,false) &&
             !SpeechFeed.IsOwn(false,false,"",0,"",0,false),"No partial or absent sender matches");
 
+        Check(SpeechFeed.IsOwn(false,false,me,34,"",0,false,true) &&
+              SpeechFeed.IsOwn(false,false,me,34,me,0,true,true),"Explicit local echo fills missing sender data");
+        Check(!SpeechFeed.IsOwn(false,true,me,34,"",0,false,true) &&
+              !SpeechFeed.IsOwn(false,false,me,34,me,35,true,true) &&
+              !SpeechFeed.IsOwn(false,false,me,34,"Someone Else",0,false,true) &&
+              !SpeechFeed.IsOwn(false,false,me,34,"",0,false,false),"Never guess a conflicting or unknown source");
         var feed=new SpeechFeed();
         var local=new Utterance(new(me,34,true),"My line",SpeechChannel.Nearby,"SAY",1000);
         var remote=local with {From=new(me,35,false),Text="Other world"};
@@ -56,7 +62,7 @@ internal static class SpeechChecks {
         var updated=local with {Channel=SpeechChannel.Tell,Label="TELL",Text="New line",Time=1400};
         feed.Add(updated,3,6);
         Check(feed.Lines.Single().Post==updated && feed.Lines[0].IsCurrent(me,34,65),"One owner across channels");
-        feed.Trim(1500,3,SpeechChannel.Default);
+        feed.Trim(1500,3,SpeechChannel.All&~SpeechChannel.Tell);
         Check(feed.Lines.Count==0,"Channel filter still applies to local tells");
         feed.Add(local,1,6);
         feed.Trim(7000,1,SpeechChannel.All);
@@ -111,6 +117,10 @@ internal static class SpeechChecks {
     public static void Run(){
         CheckWrapping();
         CheckOwnership();
+        Check((int)SpeechChannel.Default==127 && SpeechChannel.Default==SpeechChannel.All &&
+            SpeechChannel.Default.HasFlag(SpeechChannel.Network),"New profiles show all speech categories");
+        foreach(int mask in Enumerable.Range(0,64))
+            Check(((SpeechChannel)mask&SpeechChannel.All)==(SpeechChannel)mask,"Saved channel masks survive unchanged");
         CheckOwnColumn();
         foreach(var k in new[]{.72f,1,1.4f}){
             foreach(float y in new[]{160,420,795}){
@@ -185,7 +195,7 @@ internal static class SpeechChecks {
         Check(feed.Lines.Count==1 && feed.Lines[0].Post.Text=="Updated" && feed.Lines[0].ObjectId==65,"Refresh in place");
         feed.Add(post with {From=source with {World=13},Channel=SpeechChannel.Company},8,4);
         Check(feed.Lines.Count==2,"Equal names on separate worlds");
-        feed.Trim(1800,8,SpeechChannel.Default);Check(feed.Lines.Count==0,"Private channels opt-in");
+        feed.Trim(1800,8,SpeechChannel.Nearby|SpeechChannel.Plugin);Check(feed.Lines.Count==0,"Private channels can be disabled");
         for(uint i=1;i<=16;i++)feed.Add(post with {From=source with {World=i}},8,4);
         Check(feed.Lines.Count==8 && feed.Lines[0].Post.From.World==9,"Bounded speech");
         Check(SpeechFeed.Clean("  Hi\r\n  there\u0001  🦊  ")=="Hi there 🦊","Clean visible speech");

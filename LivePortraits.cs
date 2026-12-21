@@ -37,6 +37,11 @@ public sealed partial class Plugin {
             public bool Setup;
             public bool Visible;
             public bool UsedFallbackGear;
+            public PortraitMatch.Appearance Appearance;
+            public nint SourceDraw;
+            public readonly ulong[] Glasses=new ulong[2];
+            public long NextAppearanceCheck;
+            public int SourceChanges;
             public long Opened;
             public bool Displayed;
             public float Front;
@@ -48,6 +53,37 @@ public sealed partial class Plugin {
         readonly Marquee<Card>.Slot?[] skipped=new Marquee<Card>.Slot?[8];
         readonly Marquee<Card>.Slot?[] retried=new Marquee<Card>.Slot?[8];
         readonly Backdrops backgrounds=new(textures);
+        readonly Marquee<Card>.Slot?[] refreshed=new Marquee<Card>.Slot?[8];
+
+        // Penumbra reports the collection that loaded a draw object. Never
+        // reassign a player, a UI slot or a sync collection. UI actors 440-447
+        // are outside the API's supported cutscene-parent range.
+        Guid? DrawCollection(Character* actor){
+            if(actor==null || actor->DrawObject==null)return null;
+            try{
+                var info=plugin.pi.GetIpcSubscriber<nint,(nint Owner,(Guid Id,string Name) Collection)>(
+                    "Penumbra.GetDrawObjectInfo.V5");
+                if(!info.HasFunction)return null;
+                var result=info.InvokeFunc((nint)actor->DrawObject);
+                return result.Owner==(nint)actor?result.Collection.Id:null;
+            }catch(Exception){return null;} // The optional service may unload.
+        }
+
+        void CheckAppearance(View v,Character* speaker,Character* copy,long now){
+            if(now<v.NextAppearanceCheck)return;
+            v.NextAppearanceCheck=now+500;
+            var source=VisibleHuman(speaker);
+            var portrait=VisibleHuman(copy);
+            if(source==null || portrait==null){v.Appearance=PortraitMatch.Appearance.Unknown;return;}
+            bool same=source->Customize.Data.SequenceEqual(portrait->Customize.Data)
+                && source->VisorToggled==portrait->VisorToggled && source->HideVieraEars==portrait->HideVieraEars
+                && source->HairId==portrait->HairId && source->FaceId==portrait->FaceId;
+            for(int i=0;same && i<source->EquipmentModels.Length;i++)
+                same=PortraitMatch.SameGear(source->EquipmentModels[i].Value,portrait->EquipmentModels[i].Value);
+            for(int i=0;same && i<source->GlassesModels.Length;i++)
+                same=PortraitMatch.SameGear(source->GlassesModels[i].Value,portrait->GlassesModels[i].Value);
+            v.Appearance=PortraitMatch.Compare(same,DrawCollection(speaker),DrawCollection(copy));
+        }
         readonly long[] available=new long[8];
         readonly Dictionary<(int Slot,ushort Set,byte Variant),uint> items=new();
         bool blocked;
@@ -62,6 +98,8 @@ public sealed partial class Plugin {
         public static readonly Version? ToolVersion=typeof(CharaViewPortrait).Assembly.GetName().Version;
         public static readonly bool Supported=ToolVersion==new Version(7,58,1,9564);
 
+        readonly Dictionary<uint,ushort> facewearByModel=new();
+        readonly Dictionary<ushort,uint> facewearByRow=new();
         readonly Dictionary<uint,(ushort Set,byte Variant)> modelByItem=new();
         static readonly int[] Slots=[2,3,4,6,7,8,9,10,11,12];
 
@@ -115,6 +153,12 @@ public sealed partial class Plugin {
                 if(c.FingerR>0)items.TryAdd((8,id,v),item.RowId);
                 if(c.FingerL>0)items.TryAdd((9,id,v),item.RowId);
             }
+            foreach(var row in data.GetExcelSheet<Lumina.Excel.Sheets.Glasses>()){
+                if(row.RowId==0 || row.RowId>ushort.MaxValue || (ushort)row.Model==0)continue;
+                uint model=row.Model&0xFF_FFFFu;
+                facewearByModel.TryAdd(model,(ushort)row.RowId);
+                facewearByRow.TryAdd((ushort)row.RowId,model);
+            }
         }
 
         static Scene.Human* VisibleHuman(Character* actor){
@@ -138,8 +182,16 @@ public sealed partial class Plugin {
             human->EquipmentModels.CopyTo(md.EquipmentModelIds);
             md.VisorClosed=human->VisorToggled;
             md.HeadgearHidden=human->Head.Id==0;
+            md.VieraEarsHidden=human->HideVieraEars;
+            for(int i=0;i<v.Glasses.Length;i++){
+                v.Glasses[i]=human->GlassesModels[i].Value;
+                md.GlassesIds[i]=PortraitMatch.Facewear(v.Glasses[i],md.GlassesIds[i],facewearByModel,facewearByRow);
+            }
             if(md.CustomizeData.Race is <1 or >8 || md.CustomizeData.Sex>1)return false;
+            md.WeaponHidden=true;
+            md.WeaponModelIds.Clear();
             v.Model=md;
+            v.SourceDraw=(nint)human;
             var ui=IMemorySpace.GetUISpace();
             if(ui==null)return false;
             var outfit=v.Outfit=who.ObjectIndex==0?CharaViewCharacterData.CreateFromLocalPlayer():CharaViewCharacterData.Create();
@@ -169,7 +221,10 @@ public sealed partial class Plugin {
                             outfit->VisorClosed=row!=0 && original.VisorClosed;
                         }
                     }
-                }else if(model.Id!=0 && !items.TryGetValue((i,model.Id,model.Variant),out row))continue;
+                }else if(model.Id!=0 && !items.TryGetValue((i,model.Id,model.Variant),out row)){
+                    v.UsedFallbackGear=true;
+                    continue;
+                }
                 int slot=Slots[i];
                 if(who.ObjectIndex==0 && modelByItem.TryGetValue(outfit->ItemIds[slot],out var prior) &&
                    prior==(model.Id,model.Variant))row=outfit->ItemIds[slot];
@@ -184,15 +239,20 @@ public sealed partial class Plugin {
             preview->Setup((uint)v.Id,outfit,null,0,0);
             v.Setup=true;
             v.Owner=Occupant(v.Id);
+            // Native item rows bootstrap the preview, but custom equipment
+            // can have no item row. Use the speaker's actual visible models
+            // and both stains without writing model numbers into item IDs.
+            if(!v.Post.Value.Own || v.UsedFallbackGear)preview->SetModelData(&md);
             return true;
         }
         nint Occupant(int id)=>actors.Length>440+id ? actors.GetObjectAddress(440+id) : 0;
 
-        int FindSlot(long now){
+        int FindSlot(long now,bool independent=false){
             var manager=OffscreenRenderingManager.Instance();
             if(manager==null)return -1;
-            // Prefer the same preview slots that work for a local cut-in.
-            var order=PortraitMatch.Order;
+            // Penumbra can map character, dye and try-on views to self.
+            // Prefer independent slots on receipt and retry in local order.
+            var order=independent?PortraitMatch.RemoteOrder:PortraitMatch.Order;
             // This client keeps camera objects even for idle slots. Check the
             // actual preview actor and game windows, then track the camera in use.
             foreach(int i in order){
@@ -268,8 +328,7 @@ public sealed partial class Plugin {
         // update the private portrait's own draw buffer, never the source actor.
         static void MatchColors(Scene.Human* source,Scene.Human* copy){
             if(source==null || copy==null || source==copy)return;
-            if(source->Customize.Race!=copy->Customize.Race || source->Customize.Sex!=copy->Customize.Sex ||
-                source->Customize.Hairstyle!=copy->Customize.Hairstyle)return;
+            if(source->Customize.Race!=copy->Customize.Race || source->Customize.Sex!=copy->Customize.Sex)return;
             var from=source->CustomizeParameterCBuffer;
             var to=copy->CustomizeParameterCBuffer;
             if(from==null || to==null || from==to ||
@@ -277,27 +336,42 @@ public sealed partial class Plugin {
             var src=from->TryGetBuffer<Colors>();
             var dst=to->TryGetBuffer<Colors>();
             if(src.IsEmpty || dst.IsEmpty || src.Overlaps(dst))return;
+            // A hairstyle alias or an uninitialized float in the shader's
+            // padding must not drop all of the speaker's custom colors. Work
+            // channel by channel, preserving glow values above 1 and the
+            // portrait's own face-paint UV multipliers in the eye W lanes.
             var colors=src[0];
-            foreach(float component in System.Runtime.InteropServices.MemoryMarshal.Cast<Colors,float>(src[..1]))
-                if(!float.IsFinite(component))return;
-            colors.LeftColor.W=dst[0].LeftColor.W;
-            colors.RightColor.W=dst[0].RightColor.W;
-            dst[0].MainColor=colors.MainColor;
-            dst[0].MeshColor=colors.MeshColor;
-            dst[0].LeftColor=colors.LeftColor;
-            dst[0].RightColor=colors.RightColor;
-            dst[0].SkinColor=colors.SkinColor;
-            dst[0].LipColor=colors.LipColor;
-            dst[0].OptionColor=colors.OptionColor;
+            var hair=colors.MainColor;
+            if(PortraitMatch.Color(hair.X,hair.Y,hair.Z))dst[0].MainColor=hair;
+            var highlights=colors.MeshColor;
+            if(PortraitMatch.Color(highlights.X,highlights.Y,highlights.Z))dst[0].MeshColor=highlights;
+            var left=colors.LeftColor;
+            if(PortraitMatch.Color(left.X,left.Y,left.Z)){
+                left.W=dst[0].LeftColor.W;
+                dst[0].LeftColor=left;
+            }
+            var right=colors.RightColor;
+            if(PortraitMatch.Color(right.X,right.Y,right.Z)){
+                right.W=dst[0].RightColor.W;
+                dst[0].RightColor=right;
+            }
+            var skin=colors.SkinColor;
+            if(PortraitMatch.Color(skin.X,skin.Y,skin.Z) && float.IsFinite(skin.W))dst[0].SkinColor=skin;
+            var lip=colors.LipColor;
+            if(PortraitMatch.Color(lip.X,lip.Y,lip.Z) && float.IsFinite(lip.W))dst[0].LipColor=lip;
+            var feature=colors.OptionColor;
+            if(PortraitMatch.Color(feature.X,feature.Y,feature.Z))dst[0].OptionColor=feature;
         }
 
         static bool Matches(View v,IPlayerCharacter who){
             var human=VisibleHuman((Character*)who.Address);
-            if(human==null || !human->Customize.Data.SequenceEqual(v.Model.CustomizeData.Data))return false;
+            if(human==null || (nint)human!=v.SourceDraw || !human->Customize.Data.SequenceEqual(v.Model.CustomizeData.Data))return false;
             var gear=human->EquipmentModels;
             for(int i=0;i<gear.Length;i++)
-                if(gear[i].Value!=v.Model.EquipmentModelIds[i].Value)return false;
-            return human->VisorToggled==v.Model.VisorClosed;
+                if(!PortraitMatch.SameGear(gear[i].Value,v.Model.EquipmentModelIds[i].Value))return false;
+            for(int i=0;i<v.Glasses.Length;i++)
+                if(!PortraitMatch.SameGear(human->GlassesModels[i].Value,v.Glasses[i]))return false;
+            return human->VisorToggled==v.Model.VisorClosed && human->HideVieraEars==v.Model.VieraEarsHidden;
         }
 
         bool Render(View v,long now,IPlayerCharacter who,PortraitLighting lighting){
@@ -364,6 +438,7 @@ public sealed partial class Plugin {
             }
             Aim(v,actor);
             v.Visible=v.Settled>=15;
+            if(v.Visible)CheckAppearance(v,(Character*)who.Address,actor,now);
             return true;
         }
         public bool TryTexture(int i,Marquee<Card>.Slot post,out ImTextureID texture,out float aspect,out bool small,out PortraitSample? sample){
@@ -382,8 +457,14 @@ public sealed partial class Plugin {
             aspect=(float)rt->ActualWidth/rt->ActualHeight;
             small=v.Model.CustomizeData.Race==3;
             sample=v.Sample;
-            v.Displayed=true;Status="Cut-in playing.";
-            if(!post.Value.Own)RemoteStatus=v.UsedFallbackGear?"Cut-in playing with fallback gear.":Status;
+            v.Displayed=true;
+            Status=v.Appearance switch{
+                PortraitMatch.Appearance.DifferentCollection=>"Portrait uses a different Penumbra collection. Custom files may differ.",
+                PortraitMatch.Appearance.DifferentModel=>"Portrait differs from the visible player model.",
+                PortraitMatch.Appearance.Matched=>"Cut-in playing with matching gear and Penumbra collection.",
+                _=>v.UsedFallbackGear?"Cut-in playing. Some custom gear could not be verified.":"Cut-in playing."
+            };
+            if(!post.Value.Own)RemoteStatus=Status;
             return true;
         }
 
@@ -391,7 +472,7 @@ public sealed partial class Plugin {
             if(blocked || !enabled || !posts.Slots.Any(s=>s?.Value.Item.Mood>=0)){
                 if((blocked || !enabled) && posts.Slots.Any(s=>s!=null && !s.Value.Own && s.Value.Item.Mood>=0))
                     RemoteStatus=blocked?"Portrait rendering paused.":"Portrait display unavailable.";
-                CloseAll();Array.Clear(skipped);Array.Clear(retried);return;
+                CloseAll();Array.Clear(skipped);Array.Clear(retried);Array.Clear(refreshed);return;
             }
             bool remote=posts.Slots.Any(s=>s!=null && !s.Value.Own && s.Value.Item.Mood>=0);
             try{
@@ -410,6 +491,7 @@ public sealed partial class Plugin {
                     if(views[i] is {} old && (post==null || !post.CanRenderPortrait(now) || Reserved(old.Id)))Close(i);
                     if(skipped[i]!=post)skipped[i]=null;
                     if(retried[i]!=post)retried[i]=null;
+                    if(refreshed[i]!=post)refreshed[i]=null;
                     if(blocked || post==null || !post.CanRenderPortrait(now) || skipped[i]!=null || post.Value.Item.Mood<0)continue;
                     var who=Resolve(post.Value);
                     if(who==null){Close(i);if(!blocked)Report(post,"Waiting for a visible player.");continue;}
@@ -429,11 +511,25 @@ public sealed partial class Plugin {
                         if(active.Post.Speaker is {} key && post.Speaker==key && Matches(active,who)){
                             active.Post=post;active.Opened=now;active.Displayed=false;
                             active.Changed=true;
+                            active.SourceChanges=0;
+                            active.NextAppearanceCheck=0;
+                            active.Appearance=PortraitMatch.Appearance.Unknown;
                             active.Visible=false;
                             active.Settled=Math.Min(active.Settled,5);
                         }else Close(i);
                     }
                     if(blocked)break;
+                    // Sync can finish after an actor first becomes drawable.
+                    // Rebuild once for a sustained change without extending
+                    // the post, duplicating the portrait or resending anything.
+                    if(!post.Value.Own && views[i] is {} pending && refreshed[i]!=post){
+                        pending.SourceChanges=Matches(pending,who)?0:pending.SourceChanges+1;
+                        if(PortraitMatch.ShouldRefresh(pending.SourceChanges,post.Until-now,now-post.Start)){
+                            refreshed[i]=post;
+                            Close(i);
+                            if(blocked)break;
+                        }
+                    }
                     // At most one fresh attempt for a stalled remote render. Do
                     // not evict a visible portrait or touch a native slot we lost.
                     if(!post.Value.Own && views[i] is {Displayed:false,Setup:true} stalled &&
@@ -445,7 +541,7 @@ public sealed partial class Plugin {
                         if(blocked)break;
                     }
                     if(views[i]==null){
-                        var id=FindSlot(now);
+                        var id=FindSlot(now,!post.Value.Own && retried[i]!=post);
                         if(id<0){Report(post,"Waiting for a free portrait slot.");continue;}
                         var next=views[i]=new View(id,i,post){Opened=now};
                         if(!Open(next,who)){Close(i);skipped[i]=post;Report(post,"Appearance unavailable.");continue;}
@@ -465,6 +561,12 @@ public sealed partial class Plugin {
                 if(remote)RemoteStatus=Status;
                 log.Warning(ex,"Stopping live portraits");
                 CloseAll();
+            }
+            foreach(var row in data.GetExcelSheet<Lumina.Excel.Sheets.Glasses>()){
+                if(row.RowId==0 || row.RowId>ushort.MaxValue || (ushort)row.Model==0)continue;
+                uint model=row.Model&0xFF_FFFFu;
+                facewearByModel.TryAdd(model,(ushort)row.RowId);
+                facewearByRow.TryAdd((ushort)row.RowId,model);
             }
         }
         void Close(int index){

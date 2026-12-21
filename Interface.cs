@@ -162,6 +162,7 @@ public sealed partial class Plugin {
                 if(!prefs.Live && ImGui.Button("Set up live cut-ins"))tab=3;
                 if(prefs.Live)ImGui.TextDisabled(live.Status);
             }
+            if(selected!=null)ImGui.TextWrapped("/sa1 posts the first picture to pairs in your current channel. Everyone in that chat sees the cue. Preview stays private.");
             if(ActionButton("Preview"))Preview();
             Same();if(ImGui.Button("Copy chat cue"))CopyCue();
             if(prefs.Snow && snow.Ready){Same();if(ImGui.Button("Share with Snowcloak pairs"))Send();}
@@ -218,7 +219,7 @@ public sealed partial class Plugin {
         if(ImGui.Checkbox("Live character previews (experimental)",ref liveOn)){
             prefs.Live=liveOn;marquee.Clear();Changed();
         }
-        ImGui.TextWrapped("Uses game portrait slots. A game update or another preview can interrupt rendering or cause instability. No screenshots or portrait files are shared.");
+        ImGui.TextWrapped("Uses game portrait slots. A game update or another preview can interrupt rendering or cause instability. Live cut-ins use the speaker’s visible gear and colors. Penumbra may load different files for the portrait. Animation stays live. No screenshots or portrait files are shared.");
         if(!LivePortraits.Supported)ImGui.TextWrapped("This game tools build cannot render live portraits. Installed "+LivePortraits.ToolVersion+".");
         else if(ActionButton(prefs.Live && prefs.Overlays?"Test cut-in locally":"Enable and test locally")){
             if(!prefs.Live || !prefs.Overlays){prefs.Live=prefs.Overlays=true;Changed();}
@@ -229,14 +230,14 @@ public sealed partial class Plugin {
         ImGui.Separator();Header("SHARING");
         bool snowOn=prefs.Snow,cues=prefs.Cues;
         if(ImGui.Checkbox("Snowcloak extension",ref snowOn)){prefs.Snow=snowOn;if(!snowOn)prefs.ShareCommands=false;Changed();}
-        ImGui.TextWrapped("Use Share to publish. All eligible pairs can receive your latest visual and text, including group pairs. Never send secrets. Recipients need PSO2 Chat and permission to receive extensions.");
+        ImGui.TextWrapped("Share with Snowcloak pairs reaches all eligible pairs, including groups. With /sa1 only pairs receiving the chat cue can open the picture. Update both clients. Use /pso2chat preview sa1 for a private test.");
         ImGui.TextColored(Amber,snow.Status);
         if(prefs.Snow){
             bool direct=prefs.ShareCommands;
             if(ImGui.Checkbox("Broadcast /ci commands to all eligible Snowcloak pairs",ref direct)){prefs.ShareCommands=direct;Changed();}
         }
         ImGui.TextWrapped("Type /ci9 5 in FFXIV chat for a silent side-view wink. Add a space and a line to speak. Use /pso2chat preview ci9 5 for a private test even when broadcasting is on.");
-        if(ImGui.Checkbox("Receive visible chat cues from synced players",ref cues)){prefs.Cues=cues;Changed();}
+        if(ImGui.Checkbox("Receive manually copied chat cues from synced players",ref cues)){prefs.Cues=cues;Changed();}
         ImGui.TextWrapped("Copy a cue and paste it into party, tell or say. Everyone in that channel sees the text. Effects require PSO2 Chat, this option, and a nearby sender handled by a supported sync plugin.");
         for(int i=0;i<providerIds.Length;i++){ImGui.TextDisabled(providerIds[i]+"    /    "+providerStatus[i]);}
         RelayOptions();

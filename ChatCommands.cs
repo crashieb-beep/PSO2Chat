@@ -4,7 +4,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 namespace SignalChat;
 
 public sealed partial class Plugin {
-    // Keep diagnostics private. Only an explicit style command enters the game chat box.
+    // Keep diagnostics private. Only explicit chat commands enter the game chat box.
     void CommandNote(string text)=>chat.Print(text,"PSO2 Chat");
 
     // Let FFXIV route this one line now. Don't queue, retry, echo, forward to
@@ -42,7 +42,17 @@ public sealed partial class Plugin {
         }
     }
 
-    void SymbolCommand(string command,string args)=>HandleChatCommand($"{command} {args}");
+    void SymbolCommand(string command,string args){
+        if(command.Equals("/sa",StringComparison.OrdinalIgnoreCase)){
+            if(string.IsNullOrWhiteSpace(args)){
+                if(selected!=null)PostChannelArt(new("",-1,selected));
+                else CommandNote("Choose a picture first or use /sa1. /pso2chat list shows saved slots.");
+                return;
+            }
+            command="sa";
+        }
+        HandleChatCommand($"{command} {args}");
+    }
 
     string PictureShortcut(int slot){
         string alias=$"/sa{slot}";
@@ -71,7 +81,7 @@ public sealed partial class Plugin {
         }
         int start=(number-1)*perPage;
         string example=album==ChatInput.Album.Saved?PictureShortcut(start+1):$"/pso2chat sa {prefix}{start+1}";
-        CommandNote($"{album} {number}/{pages}  •  Preview with {example}");
+        CommandNote($"{album} {number}/{pages}  •  Post to chat pairs with {example}");
         for(int i=start;i<Math.Min(entries.Length,start+perPage);i++){
             var item=entries[i];
             string selector=album==ChatInput.Album.Saved?PictureShortcut(i+1):$"{prefix}{i+1}";
@@ -99,7 +109,7 @@ public sealed partial class Plugin {
                 break;
             case "relay":
                 var relayPost=input.Post(rest,out var delivery,out var errorText);
-                if(relayPost==null || delivery!=ChatInput.Delivery.Local ||
+                if(relayPost==null || delivery is not (ChatInput.Delivery.Local or ChatInput.Delivery.Channel) ||
                     ChatInput.SplitCommand(rest).Word=="preview"){
                     CommandNote(errorText==""?"Use /pso2chat relay sa1 or /pso2chat relay ci2 1.":errorText);break;
                 }
@@ -116,8 +126,9 @@ public sealed partial class Plugin {
                 CommandNote("/pso2chat bubble Hello • test a private bubble above your head.");
                 CommandNote("/ci1 to /ci9 + angle 1–5 + optional text. Use /pso2chat preview ci8 2 for a local test.");
                 CommandNote("/pso2chat list [saved|favorites|recent] [page]  •  /pso2chat import  •  /pso2chat library");
-                CommandNote("Local Symbol Art • /sa1  •  /sa1 Hello  •  /sa1 ci8 2 Hello for both  •  /pso2chat sa f1 for a favorite or sa r1 for a recent picture");
-                CommandNote("/pso2chat save r1  •  favorite 1  •  unfavorite 1  •  Picture numbers can change. Use the full picture key for macros.");
+                CommandNote("Paired Symbol Art in the current chat • /sa1  •  /sa1 Hello  •  /sa1 ci8 2 Hello for both  •  /pso2chat sa f1 for a favorite or sa r1 for a recent picture");
+                CommandNote("Everyone in that channel sees a one-time cue. Use /pso2chat preview sa1 for a private test.");
+                CommandNote("/pso2chat save r1  •  favorite 1  •  unfavorite 1  •  Picture numbers can change. Check the library before posting.");
                 CommandNote("/pso2chat cue sa 1 prints a local cue. /pso2chat share sa 1 sends to all eligible Snowcloak pairs when enabled.");
                 break;
             case "library" or "import" when rest=="":
@@ -143,6 +154,8 @@ public sealed partial class Plugin {
                 }else if(mode==ChatInput.Delivery.Share){
                     Send(post);
                     CommandNote(notice);
+                }else if(mode==ChatInput.Delivery.Channel){
+                    PostChannelArt(post);
                 }else if(verb=="preview" && post.Mood>=0){
                     RunPortraitCheck(post);
                 }else if(!prefs.Overlays){

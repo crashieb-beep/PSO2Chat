@@ -27,6 +27,7 @@ internal sealed class RelayClient : IDisposable {
     Session? session;
     bool disposed;
     string status="Relay disconnected.";
+    public bool CanSend {get{lock(gate)return session is {Ready:true} s && Environment.TickCount64>=s.NextSend;}}
     public bool Ready {get{lock(gate)return session?.Ready==true;}}
     public string Status {get{lock(gate)return status;}}
 

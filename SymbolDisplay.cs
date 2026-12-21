@@ -172,6 +172,7 @@ public sealed partial class Plugin
                 occupied.Add(new(Vector2.Min(rect.Start,tip),Vector2.Max(rect.End,tip)));
             }else occupied.Add(rect);
             ArtTile(draw,image,rect,k);
+            MarkSpeakerArt(image);
         }
     }
 
@@ -235,8 +236,17 @@ public sealed partial class Plugin
                 draw.AddTriangleFilled(edge-normal,edge+normal,tip,ink);
             occupied.Add(rect);
             ArtTile(draw,post,rect,scale);
+            MarkSpeakerArt(post);
             return;
         }
+    }
+    void MarkSpeakerArt(ArtPost post)
+    {
+        var card=post.Card;
+        if (!prefs.ReplaceNative || !prefs.SymbolBubbles || bubbleEvents==null || post.Alpha<1f/255 ||
+            string.IsNullOrEmpty(card.ChannelCueId) || (!card.Own && muted.Contains(card.Speaker))) return;
+        if (nativeMatches.PaintCue(card.ChannelCueId,card.Speaker,card.World,card.Own,speechFrame,EnabledSpeech&card.Scope))
+            lastOverlay=Environment.TickCount64;
     }
     static uint ArtInk(uint color, float alpha) => (color & 0xffffffu) | ((uint)((color >> 24)*alpha)<<24);
     static void ArtTile(ImDrawListPtr d, ArtPost post, ArtRect r, float k)

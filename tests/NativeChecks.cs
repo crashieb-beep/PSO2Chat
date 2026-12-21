@@ -58,8 +58,82 @@ internal static class NativeChecks {
         }
         Console.WriteLine("Short, wrapped and truncated Party bubbles passed for local and remote speakers.");
     }
+    static void CheckDisplayAliases(){
+        var matches=new NativeMatches();
+        var feed=new SpeechFeed();
+        HashSet<string> muted=[];
+        const long clock=6000,frame=30;
+        foreach(bool mine in new[]{false,true}){
+            matches.Clear();feed.Lines.Clear();
+            var who=new SpeechSource("One Player",56,mine);
+            long Add(string original,string displayed){
+                var id=matches.Observe(original,clock);
+                matches.NoteDisplay(id,displayed,mine);
+                feed.Add(new(who,displayed,SpeechChannel.Network,"NOVICE",clock,id),8,4);
+                feed.Lines.Single().DrawFrame=frame;
+                return id;
+            }
+            bool Match(string text)=>matches.Replaces(text,feed.Lines,SpeechChannel.All,muted,clock+20,frame);
+            Add("Hello","Hello!");
+            Check(Match("Hello") && Match("Hello!") && !Match("Hell"),"Original and formatted event");
+            Check(!matches.Replaces("Hello",feed.Lines,SpeechChannel.All&~SpeechChannel.Network,muted,clock+20,frame),
+                  "Novice Network opt-out keeps the native bubble");
+            feed.Lines.Single().DrawFrame=frame-1;
+            Check(!Match("Hello"),"A previous overlay cannot hide a new native draw");
+            Add("Hello","Hello!");
+            Check(Match("Hello")==mine,"Repeated local echo refreshes without suppressing ambiguous remote duplicates");
+            matches.Observe("Hello!",clock+1);
+            Check(!Match("Hello"),"Filtered event with the same alias blocks replacement");
+            matches.Clear();
+            long stale=Add("One","Two");
+            matches.Clear();
+            matches.NoteDisplay(stale,"Two",mine);
+            Check(!Match("One"),"An alias cannot resurrect a cleared event");
+        }
+        Console.WriteLine("Local repeat, translated chat, stale overlay, actor ambiguity and channel guards passed.");
+    }
+
+    static void CheckScopedArt(){
+        const long now=900,frame=180;
+        const string speaker="Nearby Player";
+        const SpeechChannel channel=SpeechChannel.Group;
+        foreach(bool mine in new[]{true,false}){
+            var matches=new NativeMatches();
+            HashSet<string> muted=[];
+            string cue=ChannelArt.NewCue();
+            Check(ChannelArt.CueId(cue,out var id),"Valid scoped marker");
+            long observed=matches.Observe(cue,now);
+            matches.NoteCue(observed,id,speaker,15,mine,channel);
+            long Match(string text,long f=frame,SpeechChannel enabled=channel,long at=now+20)=>
+                ChannelArt.CueId(text,out var key)?matches.MatchCue(key,text,enabled,muted,at,f):0;
+            Check(!matches.HasPaintedCue(frame) && Match(cue)==0,"Undrawn picture remains native");
+            Check(!matches.PaintCue(id,speaker,15,!mine,frame,channel) &&
+                  !matches.PaintCue(id,"Someone Else",15,mine,frame,channel) &&
+                  !matches.PaintCue(id,speaker,16,mine,frame,channel) &&
+                  !matches.PaintCue(id,speaker,15,mine,frame,SpeechChannel.Tell) &&
+                  Match(cue)==0,"Picture requires the same speaker, world, owner and channel");
+            Check(matches.PaintCue(id,speaker,15,mine,frame,channel) &&
+                matches.HasPaintedCue(frame) && Match(cue)==observed,"Suppression follows successful tile draw");
+            Check(Match(ChannelArt.NewCue())==0 && Match(cue[..25]+"...")==0 &&
+                  Match(cue,frame+1)==0 && Match(cue,frame,SpeechChannel.Nearby)==0 &&
+                  Match(cue,frame,channel,now+14000)==0,"No different, truncated, stale, disabled or expired cue");
+            if(!mine){
+                muted.Add(speaker);
+                Check(Match(cue)==0,"Muted tiles cannot suppress markers");
+                muted.Clear();
+            }
+            matches.Observe(cue,now+1);
+            Check(Match(cue)==0,"An ambiguous duplicate stays native");
+            matches.Clear();
+            Check(!matches.HasPaintedCue(frame) && Match(cue)==0,"Logout forgets markers");
+        }
+        Console.WriteLine("Scoped native markers require a current speaker tile, exact cue, same identity and enabled channel.");
+    }
+
     public static void Run(){
         CheckPlayerBubbles();
+        CheckDisplayAliases();
+        CheckScopedArt();
         BalloonChecks.Run();
         var matches=new NativeMatches();
         HashSet<string> muted=[];
@@ -94,7 +168,7 @@ internal static class NativeChecks {
         foreach(var cmd in new[]{"/toge","/moya"}){
             Check(BalloonText.TryGameLine(cmd,"Hello!",out var gameLine,out _),"Game entry");
             foreach(var who in new[]{own,other})
-            foreach(var ch in new[]{SpeechChannel.Nearby,SpeechChannel.Group,SpeechChannel.Company,SpeechChannel.Linkshell,SpeechChannel.Tell}){
+            foreach(var ch in new[]{SpeechChannel.Nearby,SpeechChannel.Group,SpeechChannel.Company,SpeechChannel.Linkshell,SpeechChannel.Tell,SpeechChannel.Network}){
                 var client=new SpeechFeed();
                 client.Add(new(who,SpeechFeed.Clean(gameLine),ch,"CHAT",start),8,4);
                 client.Trim(start+1,8,ch);
@@ -105,7 +179,7 @@ internal static class NativeChecks {
                 Check(client.Lines.Count==0,"Opt-out still applies");
             }
         }
-        Console.WriteLine("Toge and Moya passed sender and recipient simulation across all five native channel groups.");
+        Console.WriteLine("Toge and Moya passed sender and recipient simulation across all six native channel groups.");
         var view=new ArtRect(Vector2.Zero,new(1280,720));
         List<ArtRect> blocked=[];
         Check(SpeechPlacement.Above(view,blocked,new(218,80),1,new(600,400),out var slot) &&

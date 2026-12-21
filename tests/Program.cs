@@ -3,6 +3,7 @@ using System.Text;
 using System.Numerics;
 static void Check(bool ok,string test){if(!ok)throw new InvalidOperationException(test);}
 ChestChecks.Run();
+PortraitChecks.Run();
 {
     var remote=new SpeakerKey(1234,17,"Test Player");
     Check(PortraitMatch.Identity(remote,false,42,1234,17,"Test Player"),"Current remote actor");
@@ -49,6 +50,7 @@ rng.NextBytes(data);
 for(int i=3;i<data.Length;i+=4)data[i]=255;
 var art=ArtCode.Import(data,640,400);
 ChatInputChecks.Run(art);
+ChannelChecks.Run(art);
 SpeechChecks.Run();
 NativeChecks.Run();
 PopupChecks.Run();

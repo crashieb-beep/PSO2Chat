@@ -30,7 +30,7 @@ public sealed partial class Plugin {
             relayKey="";
             return;
         }
-        ImGui.TextWrapped("Use a server you trust. Its operator can see recipients and post contents. Only Share via relay or /pso2chat relay uses this server. Regular FFXIV chat is never forwarded to it.");
+        ImGui.TextWrapped("Use a server you trust. Its operator sees recipients and explicit relay post contents. /sa also uses selected pairs, with the picture and caption encrypted for the current chat. Regular FFXIV chat is never forwarded to it.");
         if(actors.LocalPlayer is {} me)
             ImGui.TextUnformatted($"Register as {me.Name.TextValue}   /   Home world ID {me.HomeWorld.RowId}");
         ImGui.Checkbox("LightlessSync##relay",ref useLightless);
@@ -147,6 +147,7 @@ public sealed partial class Plugin {
         for(int i=0;i<4 && relay.TryRead(out var id,out string packet);i++){
             matches??=VisibleRelayPlayers();
             if(!matches.TryGetValue(id,out var player))continue;
+            if(channelInbox.Accept(id.Name,id.World,player.GameObjectId,packet,false,now))continue;
             var item=Protocol.Unpack(packet,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),out var nonce);
             if(item!=null)Receive(player,"Self-hosted relay",item,nonce);
         }

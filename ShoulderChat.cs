@@ -26,6 +26,7 @@ public sealed partial class Plugin {
         XivChatType.Party or XivChatType.CrossParty=>(SpeechChannel.Group,"PARTY"),
         XivChatType.Alliance=>(SpeechChannel.Group,"ALLIANCE"),
         XivChatType.PvPTeam=>(SpeechChannel.Group,"TEAM"),
+        XivChatType.NoviceNetwork=>(SpeechChannel.Network,"NOVICE"),
         XivChatType.FreeCompany=>(SpeechChannel.Company,"FC"),
         XivChatType.TellIncoming or XivChatType.TellOutgoing=>(SpeechChannel.Tell,"TELL"),
         >=XivChatType.Ls1 and <=XivChatType.Ls8=>(SpeechChannel.Linkshell,$"LS{(int)type-(int)XivChatType.Ls1+1}"),
@@ -55,20 +56,27 @@ public sealed partial class Plugin {
         bool supportsCues=m.LogKind is XivChatType.Party or XivChatType.CrossParty or
             XivChatType.TellIncoming or XivChatType.TellOutgoing or XivChatType.Say;
         bool replacing=prefs.ReplaceNative && bubbleEvents!=null && EnabledSpeech!=SpeechChannel.None;
-        if(!show && !supportsCues && !replacing)return;
+        if(!show && !supportsCues && !replacing && !prefs.Snow && !relay.Ready && posting==null)return;
         try{
             if(m.OriginalMessage.ByteLength>2048 || m.OriginalSender.ByteLength>512)return;
             var original=m.OriginalMessage.ExtractText();
             var now=Environment.TickCount64;
             long nativeId=replacing?nativeMatches.Observe(SpeechFeed.Clean(original,2048),now):0;
             bool cue=original.StartsWith("[PSO2 ",StringComparison.Ordinal);
-            if(cue && (!supportsCues || pending.Count>=32 || m.OriginalMessage.ByteLength>768))return;
+            string cueId="";
+            bool scoped=cue && ChannelArt.CueId(original,out cueId);
+            if(cue && !scoped && (!supportsCues || pending.Count>=32 || m.OriginalMessage.ByteLength>768))return;
             if(!cue && !show)return;
             var me=localSpeaker;
-            var from=SeString.Parse(m.OriginalSender.Data.Span).Payloads.OfType<PlayerPayload>().FirstOrDefault();
+            var from=PlayerSender(m);
             var originalName=from?.PlayerName??SpeechFeed.Clean(m.OriginalSender.ExtractText());
-            bool mine=SpeechFeed.IsOwn(m.LogKind==XivChatType.TellOutgoing,m.LogKind==XivChatType.TellIncoming,
-                me?.Name??"",me?.World??0,originalName,from?.World.RowId??0,from!=null);
+            bool mine=OwnSpeech(m,originalName,from,me);
+            if(scoped){
+                if(nativeId!=0)nativeMatches.NoteCue(nativeId,cueId,mine?me?.Name??"":originalName,mine?me?.World??0:from?.World.RowId??0,mine,channel);
+                if(chatArt.Count<64 && (mine || (from!=null && from.World.RowId!=0)))
+                    chatArt.Enqueue((originalName,from?.World.RowId??0,mine,label,original,now,popupAudio.Capture()));
+                return;
+            }
             if(cue && !mine && !prefs.Cues)return;
             var audioSession=popupAudio.Capture();
             if(cue){
@@ -78,6 +86,7 @@ public sealed partial class Plugin {
             }
             string text=SpeechFeed.Clean(m.Message.TextValue,2048);
             if(text.Length==0)return;
+            if(nativeId!=0)nativeMatches.NoteDisplay(nativeId,text,mine);
             // A plain display name can label a side box, never link a game object.
             if(mine){
                 if(me!=null)Interlocked.Exchange(ref nextLocal,new LocalLine(
@@ -248,6 +257,11 @@ public sealed partial class Plugin {
         }else if(enabled)ImGui.TextDisabled("Native bubble replacement unavailable on this game tools build.");
         if(!enabled || !ImGui.CollapsingHeader("Speech channels"))return;
         ImGui.TextWrapped("Speech follows each player overhead. Your messages get priority. Private messages can appear in screenshots or streams. Distant speakers appear at the sides until they come into view.");
+        if(ImGui.Button("All channels")){
+            prefs.Speech=SpeechChannel.All;
+            Changed();
+        }
+        Same();ImGui.TextDisabled("Includes private Tells and linkshells on this screen.");
         void Channel(string label,SpeechChannel c){
             bool b=(prefs.Speech&c)!=0;
             if(ImGui.Checkbox(label,ref b)){
@@ -259,6 +273,7 @@ public sealed partial class Plugin {
         Channel("Say, Yell and Shout",SpeechChannel.Nearby);
         Channel("Party, Alliance and PvP team",SpeechChannel.Group);
         Channel("Free Company",SpeechChannel.Company);
+        Channel("Novice Network",SpeechChannel.Network);
         Channel("Linkshells and cross-world linkshells",SpeechChannel.Linkshell);
         Channel("Incoming and outgoing Tells",SpeechChannel.Tell);
         Channel("PSO2 Chat text",SpeechChannel.Plugin);

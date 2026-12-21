@@ -114,10 +114,11 @@ public sealed partial class Plugin {
             if(phase!=AddonEvent.PreDraw || args.PreventOriginalRequested || bubbleEvents==null ||
                !prefs.ReplaceNative || EnabledSpeech==SpeechChannel.None || game.GameUiHidden)return;
             nativeDraws++;
-            if(localSpeaker==null || speech.Lines.Count==0)return;
+            bool art=prefs.SymbolBubbles && nativeMatches.HasPaintedCue(speechFrame);
+            if(localSpeaker==null || (!art && speech.Lines.Count==0))return;
             long now=Environment.TickCount64;
             if(now-lastOverlay>220)return;
-            bool painted=false;
+            bool painted=art;
             foreach(var line in speech.Lines)
                 if(line.Post.NativeId!=0 && line.DrawFrame==speechFrame){painted=true;break;}
             if(!painted)return;
@@ -142,7 +143,10 @@ public sealed partial class Plugin {
                 var bytes=text->NodeText.AsSpan();
                 string raw=bytes.Contains((byte)2)?SeString.Parse(bytes).TextValue:System.Text.Encoding.UTF8.GetString(bytes);
                 string plain=SpeechFeed.Clean(raw,2048);
-                long key=nativeMatches.Match(plain,speech.Lines,EnabledSpeech,muted,now,speechFrame,out bool shortened);
+                bool shortened=false;
+                long key=art && ChannelArt.CueId(plain,out var cueId)
+                    ?nativeMatches.MatchCue(cueId,plain,EnabledSpeech,muted,now,speechFrame)
+                    :nativeMatches.Match(plain,speech.Lines,EnabledSpeech,muted,now,speechFrame,out shortened);
                 if(key==0)continue;
                 // Full and shortened copies may both refer to one line. Keep
                 // ambiguous nodes visible without undoing other speakers' matches.

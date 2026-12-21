@@ -1,6 +1,26 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 namespace SignalChat;
+
+public sealed partial class Plugin {
+    // Use only the game's original sender for identity. A cosmetic name
+    // replacement or another link in the message cannot identify an actor.
+    static PlayerPayload? PlayerSender(IChatMessage message){
+        try{
+            return SeString.Parse(message.OriginalSender.Data.Span).Payloads
+                .OfType<PlayerPayload>().FirstOrDefault();
+        }catch(Exception){return null;}
+    }
+
+    static bool OwnSpeech(IChatMessage message,string originalName,PlayerPayload? sender,SelfIdentity? me)=>
+        SpeechFeed.IsOwn(message.LogKind==XivChatType.TellOutgoing,message.LogKind==XivChatType.TellIncoming,
+            me?.Name??"",me?.World??0,originalName,sender?.World.RowId??0,sender!=null,
+            message.SourceKind==XivChatRelationKind.LocalPlayer);
+}
 
 internal static class SpeechDisplay {
     internal readonly record struct Metrics(Vector2 Size,BalloonPainter.Layout Flow,float NameWidth,float Badge);

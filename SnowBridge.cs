@@ -35,6 +35,7 @@ public sealed class SnowBridge : IDisposable
     readonly Queue<Pending> incoming=new();
     public int Checked {get;private set;}
     public int Missed {get;private set;}
+    public int PayloadLimit=>limit;
     public int CooldownMs=>(int)Math.Clamp(nextSend-Environment.TickCount64,0,int.MaxValue);
     bool subscribed,registered,enabled,disposed;
     volatile bool accepting;
@@ -214,18 +215,18 @@ public sealed class SnowBridge : IDisposable
     {
         if(!Ready || disposed || string.IsNullOrEmpty(payload))return false;
         long now=Environment.TickCount64;
-        if(now<nextSend){Status="Wait a moment before the next cut-in.";return false;}
+        if(now<nextSend){Status="Wait a moment before the next post.";return false;}
         if(payload.Length>limit || Encoding.UTF8.GetByteCount(payload)>limit)
-        {Status="Cut-in exceeds Snowcloak's data limit.";return false;}
+        {Status="Post exceeds Snowcloak's data limit.";return false;}
         try
         {
             if(connection.InvokeFunc()!=2 || !publish.InvokeFunc(name,token,payload))
             {
-                Wait("Snowcloak did not accept the cut-in.",now+2000);
+                Wait("Snowcloak did not accept the post.",now+2000);
                 return false;
             }
             nextSend=now+interval;
-            Status="Snowcloak accepted the cut-in.";
+            Status="Snowcloak accepted the post.";
             return true;
         }
         catch {Wait("Snowcloak is unavailable. Retrying.",now+5000);return false;}

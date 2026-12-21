@@ -40,7 +40,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     readonly HashSet<string> favorites=new();
     readonly string[] providerIds=["LightlessSync","PlayerSync","MareSynchronos","Snowcloak"];
     readonly string[] providerStatus=["Waiting","Waiting","Waiting","Waiting"];
-    readonly record struct Card(string Speaker, string Path, Message Item, bool Own, ulong ObjectId=0,uint World=0,ushort ActorIndex=0);
+    readonly record struct Card(string Speaker, string Path, Message Item, bool Own, ulong ObjectId=0,uint World=0,ushort ActorIndex=0,string ChannelCueId="",SpeechChannel Scope=SpeechChannel.None);
     class Prefs {
         public List<string> Art {get;set;}=[];
         public List<string> Recent {get;set;}=[];
@@ -100,11 +100,14 @@ public sealed partial class Plugin : IDalamudPlugin {
         }
         // Dalamud dispatches whole command names. Claim only available saved slots
         // and keep the help list compact. Dispose removes successful aliases only.
+        if(!commands.Commands.ContainsKey("/sa") && commands.AddHandler("/sa",new CommandInfo(SymbolCommand){
+            AllowedInMacros=false,HelpMessage="Post the selected picture or /sa 1 to pairs who receive your current chat cue."
+        }))aliases.Add("/sa");
         for(int slot=1;slot<=ChatInput.SavedLimit;slot++){
             string alias=$"/sa{slot}";
             var info=new CommandInfo(SymbolCommand){
-                ShowInHelp=slot==1,
-                HelpMessage=$"PSO2 Chat • /sa1 through /sa{ChatInput.SavedLimit} preview saved pictures locally. Use /pso2chat list for numbers."
+                AllowedInMacros=false,ShowInHelp=slot==1,
+                HelpMessage=$"PSO2 Chat • /sa1 through /sa{ChatInput.SavedLimit} post to paired players who receive the current chat cue. Private test with /pso2chat preview sa1."
             };
             if(!commands.Commands.ContainsKey(alias) && commands.AddHandler(alias,info))aliases.Add(alias);
             else log.Warning("Shortcut {Alias} unavailable. Use /pso2chat sa {Number} instead.",alias,slot);
@@ -166,7 +169,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             default:open=!open;break;
         }
     }
-    void Clear(){receivedCutIns=drawnCutIns=0;localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";ownSymbol=null;BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
+    void Clear(){ClearChannelArt();receivedCutIns=drawnCutIns=0;localCheck=null;checkStatus="";waitingForRelay=null;relayKey="";ownSymbol=null;BeginSymbols();ClearInlineArt();ClearSpeech();feed.Clear();pending.Clear();marquee.Clear();symbols.Clear();muted.Clear();draft="";Pick(null);useCut=false;}
     List<nint>? Addresses(string id){
         try{
             var ipc=pi.GetIpcSubscriber<List<nint>>(id+".GetHandledAddresses");
@@ -188,14 +191,16 @@ public sealed partial class Plugin : IDalamudPlugin {
             player.GameObjectId is 0 or 0xE0000000 || player.HomeWorld.RowId==0 ||
             string.IsNullOrWhiteSpace(player.Name.TextValue))return false;
         if(muted.Contains(player.Name.TextValue))return true;
+        if(channelInbox.Accept(player.Name.TextValue,player.HomeWorld.RowId,player.GameObjectId,packet,true,Environment.TickCount64))return true;
         var item=Protocol.Unpack(packet,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),out var id);
         if(item!=null)Receive(player,"Snowcloak",item,id);
         return true;
     }
-    void Receive(IPlayerCharacter who,string via,Message item,string nonce,long? audioSession=null){
+    void Receive(IPlayerCharacter who,string via,Message item,string nonce,long? audioSession=null,SpeechChannel scope=SpeechChannel.None){
+        bool scoped=scope!=SpeechChannel.None;
         var label=Protocol.Clean(who.Name.TextValue);
-        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64,via=="Snowcloak" && item.Mood>=0 && item.Art==null))return;
-        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId,who.ObjectIndex),audioSession);
+        if(label==""||muted.Contains(label)||!throttle.Allow(label+"@"+who.HomeWorld.RowId,nonce.ToUpperInvariant(),Environment.TickCount64,scoped || via=="Snowcloak" && item.Mood>=0 && item.Art==null))return;
+        Add(new(label,via,item,false,who.GameObjectId,who.HomeWorld.RowId,who.ObjectIndex,scoped?nonce:"",scope),audioSession);
     }
     IPlayerCharacter? PortraitPlayer(Card card){
         var key=new SpeakerKey(card.ObjectId,card.World,card.Speaker);
@@ -240,6 +245,7 @@ public sealed partial class Plugin : IDalamudPlugin {
         ObserveCheck(now,logged);
         snow.Tick(logged && prefs.Snow);
         TickRelay(now);
+        if(logged)TickChannelArt(now);
         if(!logged && wasLogged){Clear();if(!prefs.Remember)recent.Clear();}wasLogged=logged;
         if(!logged)return;
         if(open && tab==3 && now>=nextStatus){
@@ -311,7 +317,8 @@ public sealed partial class Plugin : IDalamudPlugin {
         bool portrait=prefs.Live && card.Item.Mood>=0 && speaker.IsValid;
         if(!card.Own && card.Item.Mood>=0)receivedCutIns++;
         // Keep speech available for both sides, even with a cut-in.
-        if((EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0){
+        if((EnabledSpeech&SpeechChannel.Plugin)!=0 && card.Item.Text.Length!=0 &&
+           (card.Scope==SpeechChannel.None || (EnabledSpeech&card.Scope)!=0)){
             var from=new SpeechSource(card.Speaker,card.World,card.Own);
             speech.Add(new(from,card.Item.Text,SpeechChannel.Plugin,"PSO2",Environment.TickCount64,AudioSession:audioSession),
                        prefs.Slots,prefs.Duration,card.ObjectId);

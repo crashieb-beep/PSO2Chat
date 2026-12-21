@@ -4,7 +4,7 @@ namespace SignalChat;
 // Numbers follow the unfiltered Library order. A prefix selects favorites or recent.
 internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<SymbolArt> recent,ISet<string> favorites) {
     public const int SavedLimit=96;
-    public enum Delivery { Local, Share, Cue }
+    public enum Delivery { Local, Share, Cue, Channel }
     public enum Album { Saved, Favorites, Recent }
     public IEnumerable<SymbolArt> Pictures(Album album)=>album switch {
         Album.Recent=>recent,
@@ -20,6 +20,7 @@ internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<Sym
     public static (string Word,string Tail) SplitCommand(string line){
         var (word,tail)=Split(line);
         string token=word.StartsWith('/')?word[1..]:word;
+        if(token=="sa")return ("sa",tail);
         if(token.StartsWith("sa",StringComparison.Ordinal) && token.Length>2 && token[2]!='0' &&
            Number(token[2..],out int slot) && slot<=SavedLimit)
             return ("sa",tail.Length==0?token[2..]:$"{token[2..]} {tail}");
@@ -60,6 +61,7 @@ internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<Sym
         delivery=Delivery.Local;
         error="Try /sa1 or /pso2chat preview ci8 2.";
         var (word,tail)=SplitCommand(line);
+        bool channel=word=="sa";
         bool share=word=="share";
         bool cue=word=="cue";
         if(share || cue || word=="preview")(word,tail)=SplitCommand(tail);
@@ -97,7 +99,7 @@ internal sealed class ChatInput(IReadOnlyList<SymbolArt> saved,IReadOnlyList<Sym
             }
             result=cut with {Art=picture};
         }
-        delivery=share?Delivery.Share:cue?Delivery.Cue:Delivery.Local;
+        delivery=share?Delivery.Share:cue?Delivery.Cue:channel?Delivery.Channel:Delivery.Local;
         error="";
         return result;
     }

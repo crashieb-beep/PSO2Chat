@@ -58,7 +58,7 @@ internal static class ChatInputChecks {
             string literal="Try "+token+" here";
             Check(BalloonText.Parse(literal)==new BalloonText(BubbleStyle.Normal,literal),"Embedded style "+token);
             Check(input.Post("/sa1 "+expected.Text,out var mode,out _)==expected with {Art=art} &&
-                mode==ChatInput.Delivery.Local,"Styled picture caption "+token);
+                mode==ChatInput.Delivery.Channel,"Styled picture caption "+token);
             Check(input.Post("ci2 3 "+expected.Text,out mode,out _)==expected with {Mood=1,Angle=3} &&
                 mode==ChatInput.Delivery.Local,"Styled cut-in caption "+token);
 
@@ -97,22 +97,24 @@ internal static class ChatInputChecks {
             Check(input.Post(line,out var delivery,out string error)==null &&
                 delivery==ChatInput.Delivery.Local && error!="","Reject "+line);
         }
-        Check(input.Post("sa 1",out var mode,out _)==new Message("",-1,other) && mode==ChatInput.Delivery.Local,"Local symbol");
+        Check(input.Post("sa 1",out var mode,out _)==new Message("",-1,other) && mode==ChatInput.Delivery.Channel,"Channel symbol");
         var full=Enumerable.Range(1,ChatInput.SavedLimit).Select(n=>new SymbolArt([(byte)n],1,1)).ToList();
         var library=new ChatInput(full,[],new HashSet<string>());
         for(int slot=1;slot<=ChatInput.SavedLimit;slot++){
             string alias=$"/sa{slot}";
             Check(ChatInput.SplitCommand(alias)==("sa",slot.ToString()),"Dispatch "+alias);
             Check(library.Post(alias,out mode,out _)==new Message("",-1,full[slot-1]) &&
-                mode==ChatInput.Delivery.Local,"Private shortcut "+alias);
+                mode==ChatInput.Delivery.Channel,"Channel shortcut "+alias);
             Check(library.Post(alias+"  Hi  there!",out mode,out _)==new Message("Hi  there!",-1,full[slot-1]) &&
-                mode==ChatInput.Delivery.Local,"Shortcut caption "+alias);
+                mode==ChatInput.Delivery.Channel,"Shortcut caption "+alias);
             Check(library.Post(alias+" /ci2 1 Hello",out mode,out _)==new Message("Hello",1,full[slot-1],Angle:1) &&
-                mode==ChatInput.Delivery.Local,"Local combined "+alias);
+                mode==ChatInput.Delivery.Channel,"Channel combined "+alias);
         }
         Check(input.Post("/sa1 share sa2",out mode,out _)==new Message("share sa2",-1,other) &&
-            mode==ChatInput.Delivery.Local,"Caption cannot trigger sharing");
-        Check(input.Post("/sa2",out mode,out _)==input.Post("sa 2",out _,out _) && mode==ChatInput.Delivery.Local,"Long form");
+            mode==ChatInput.Delivery.Channel,"Caption cannot trigger broadcast");
+        Check(input.Post("/sa2",out mode,out _)==input.Post("sa 2",out _,out _) && mode==ChatInput.Delivery.Channel,"Long form");
+        Check(input.Post("/sa 2",out mode,out _)==new Message("",-1,art) && mode==ChatInput.Delivery.Channel,"Spaced slash form");
+        Check(input.Post("preview /sa1 ci2 3",out mode,out _)==new Message("",1,other,Angle:3) && mode==ChatInput.Delivery.Local,"Combined preview stays private");
         Check(input.Post("preview sa2",out mode,out _)==new Message("",-1,art) && mode==ChatInput.Delivery.Local,"Explicit preview");
         Check(input.Post("share sa2",out mode,out _)==new Message("",-1,art) && mode==ChatInput.Delivery.Share,"Explicit sharing");
         Check(ChatInput.SplitCommand("save r1")==("save","r1"),"Keep save command");
@@ -121,13 +123,13 @@ internal static class ChatInputChecks {
         full.Clear();
         Check(library.Post("/sa1",out mode,out var help)==null && help.Contains("/pso2chat import") &&
             mode==ChatInput.Delivery.Local,"Empty shortcut prompts import");
-        Console.WriteLine("All 96 Symbol Art shortcuts passed for pictures, captions, combined posts and local delivery.");
+        Console.WriteLine("All 96 Symbol Art shortcuts passed for pictures, captions, combined posts and channel delivery.");
         Check(input.Post("ART F1 City  of stars",out mode,out _)==new Message("City  of stars",-1,art) &&
             mode==ChatInput.Delivery.Local,"Caption case and spaces");
         Check(input.Post("preview /ci8 2",out mode,out _)==new Message("",7,null,Angle:2) &&
             mode==ChatInput.Delivery.Local,"Preview bypasses broadcast");
         Check(input.Post("sa r1 share ci2 2",out mode,out _)==new Message("share ci2 2",-1,cached) &&
-            mode==ChatInput.Delivery.Local,"Caption never selects sharing");
+            mode==ChatInput.Delivery.Channel,"Caption never selects broadcast");
         Check(input.Post("cue sa 1 ci1",out mode,out _)==new Message("",0,other) && mode==ChatInput.Delivery.Cue,"Local cue");
         for(int i=1;i<=9;i++)for(int j=1;j<=5;j++){
             Check(input.Post($"share sa f1 ci{i} {j} Hello",out mode,out _)==new Message("Hello",i-1,art,Angle:j) &&
